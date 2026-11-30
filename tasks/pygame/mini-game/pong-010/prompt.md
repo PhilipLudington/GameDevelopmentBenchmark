@@ -32,6 +32,7 @@ After your implementation:
 - `Game.paddles`: a dict from `"left"`, `"right"`, `"top"` and `"bottom"` to that side's paddle; each paddle has a `pygame.Rect` `rect` (upright on the left and right, flat on the top and bottom) and `lives`
 - `Game.winner`: `None` while the game is on; when one player is left, the game goes to `GameState.GAME_OVER` and `winner` is that player's side name
 - `Game.ball` keeps its `rect` and `velocity`, and `Game.update()` runs one frame of play
+- `Game.handle_continuous_input()` keeps reading the held keys from `pygame.key.get_pressed()` and moves every player's paddle
 
 ## Hints
 
