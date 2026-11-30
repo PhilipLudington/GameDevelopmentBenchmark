@@ -25,7 +25,7 @@ Low-cost, high-volume evaluation that gates all tasks before human review.
 - Logic correctness (score calculation, inventory management, state transitions)
 - Physics behavior within tolerances
 - API contract compliance
-- **Cost: Near zero** (CI/CD on free tiers)
+- **Cost: Near zero** (run locally through the test wrapper)
 
 #### A2: Integration Tests
 - Systems interacting correctly (player + enemies + environment)
@@ -297,8 +297,10 @@ shipped task and the rules disagree, the rules are right and the task is changed
 ## Infrastructure (Cost-Conscious)
 
 ### Compute
-- GitHub Actions free tier for CI
-- Self-hosted runners on commodity hardware for heavy tasks
+- No hosted CI: the gates are the local wrappers `run-tests.sh` and `run-build.sh`, run
+  before every commit
+- Benchmark runs happen on demand on Philip's main machine, never on a schedule
+  (`docs/decisions/2026-10-28-runs-on-demand-on-main-machine.md`)
 - No cloud GPU unless absolutely required
 
 ### Storage

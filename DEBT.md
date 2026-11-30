@@ -17,9 +17,10 @@
 
 ---
 
-## [ ] Debt 2: README and DESIGN describe GitHub Actions CI that does not exist
+## [x] Debt 2: README and DESIGN describe GitHub Actions CI that does not exist
 
-**Status:** Open
+**Status:** Paid
+**Paid:** 2026-11-29, PR 11 (due: touching `DESIGN.md`): README's CI/CD section became "Checks and Runs" (the two wrappers, the corrected `tasks/*/*/*/` validation loop, runs started by hand), its project tree names the wrappers in place of `.github/workflows/`, and DESIGN.md's Compute list and unit-test cost line describe the local gates and on-demand runs
 **Kind:** documentation
 **Where:** `README.md:313`, `DESIGN.md:263`
 **Due when:** touching `README.md` · touching `DESIGN.md` · before the leaderboard is hosted (Phase 8)
