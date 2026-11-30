@@ -433,8 +433,10 @@ class EvaluationRunner:
         with Sandbox(self.sandbox_config) as sandbox:
             sandbox.setup(game_dir)
 
-            # Build context with file contents
+            # Build context with file contents; task_dir lets mock:solution find
+            # the reference solution and is never part of a real model's prompt
             context = self.build_context(sandbox)
+            context["task_dir"] = str(self.task_dir)
 
             # Update model timeout to use task-specific timeout
             if task_config.timeout:
@@ -516,8 +518,10 @@ class EvaluationRunner:
         with CSandbox(c_config) as sandbox:
             sandbox.setup(game_dir)
 
-            # Build context with file contents
+            # Build context with file contents; task_dir lets mock:solution find
+            # the reference solution and is never part of a real model's prompt
             context = self._build_c_context(sandbox)
+            context["task_dir"] = str(self.task_dir)
 
             # Update model timeout to use task-specific timeout
             if task_config.timeout:
