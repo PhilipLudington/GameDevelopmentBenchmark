@@ -42,7 +42,14 @@ benchmark run from completing on the main machine.
   Verified by: BUG.md Bug 1's steps to reproduce — answer key: its **Expected** 0 (rule: `rules/plan-format.md` § Verified by); and each broken-task case `DESIGN.md` § Task Validation Rules names fails validation — answer key: that section
   (completed 2026-11-22)
   Reviewed: 2026-11-22 41d8331d (gaps 11, Philip 7)
-- [ ] C task scoring — Bug GDB-Q8SG: the 5 Quake tasks scored on performance can never pass, since the C runner's performance result never sets `meets_target` and `calculate_score` counts it as 0.0 (blocks Phase 5: the Mac mini's 225-task `mock:solution` proof) (found: mock:solution sweep 2026-11-30, Bug GDB-Q8SG)
+- [x] C task scoring — Bug GDB-Q8SG: the 5 Quake tasks scored on performance can never pass, since the C runner's performance result never sets `meets_target` and `calculate_score` counts it as 0.0 (blocks Phase 5: the Mac mini's 225-task `mock:solution` proof) (found: mock:solution sweep 2026-11-30, Bug GDB-Q8SG)
+  The C performance phase is not scored: speed is judged by a task's tests, never by wall-clock time, so `_run_c_evaluation_phases` records `{"status": "not_implemented"}` for `"performance"` as the Python path does, and `calculate_score` skips it (rule: `DESIGN.md` § Task Validation Rules, "its tests check that the slow path is gone … not wall-clock time"; code: `evaluation/runner.py:326-329`)
+  `make compare` is no longer run: it measures nothing about the model's code (the feature tasks' target needs `../solution/`, which the sandbox never holds, and the optimization tasks' target times code inside the test file), and the five `task.json` files keep `"performance"` (builder's choice; code: `harness/c_sandbox.py:82`, `tasks/quake/feature/quake-feat-002/tests/Makefile:43`)
+  `quake-opt-001` to `quake-opt-003` are hollow (their `make test` builds only the test file and never compiles `game/`, so a do-nothing model passes them once this lands); rebuilding them is not this item but a Phase 6 task beside the hollow Pygame tasks, filed in this item's commit (rule: `DESIGN.md` § Task Validation Rules, "A task must measure something"; `PLAN.md` Phase 6, hollow Pygame tasks; global `CLAUDE.md` § Found issues)
+  The published scores for the five tasks stand, and `LEADERBOARD.md` gets a Task Changes entry dated the fix naming the five tasks and why their earlier scores read as failures (rule: `DESIGN.md` § Task Validation Rules, "A rebuilt task keeps its id"; code: `scripts/update_leaderboard.py` `TASK_CHANGES`)
+  Verified by: Bug GDB-Q8SG's steps to reproduce, `scripts/run_benchmark.py -m mock:solution --engine quake` passes 10/10 — answer key: Bug GDB-Q8SG's **Expected** and `PLAN.md` Phase 2 Testing Strategy ("every task validates with `mock:solution`")
+  (completed 2026-11-30)
+  Reviewed: 2026-11-30 e56cafdc (gaps 5, Philip 0)
 - [ ] Pygame reference solutions — Bug GDB-YYFY: 22 Pygame tasks ship their starting code as `solution/main.py`, so their reference solutions fail their own tests (blocks Phase 5: the Mac mini's 225-task `mock:solution` proof) (found: mock:solution sweep 2026-11-30, Bug GDB-YYFY)
 
 ---
@@ -231,6 +238,8 @@ Every task validates with `mock:solution`; no task needs Caesar III files.
 - [ ] Choose the current models to add (Anthropic and OpenAI, flagship and small), run each on all 225 tasks, and regenerate `LEADERBOARD.md`
 - [ ] Pong gameplay bot that can win against the built-in AI (left open from the original Phase 1.2.2)
 - [ ] Hollow Pygame tasks — rebuild every shipped task whose tests pass on its unchanged starting code, by `DESIGN.md` § Task Validation Rules ("A task must measure something"): `pong-001` (its `game/main.py` is the working baseline, and all 11 of its tests pass on it) and the 32 tasks whose tests are the generator's placeholder (`TODO: Add specific tests`: `asteroids-feature-002`–`004`, `asteroids-mini-001`, `asteroids-optimization-001`, `breakout-feature-008`, `-009`, `breakout-mini-002`, `platformer-feature-001`–`004`, `platformer-mini-001`, `pong-feature-011`, `-012`, `pong-mini-002`, `snake-feature-008`, `-009`, `snake-mini-002`, `space-invaders-feature-005`, `-006`, `space-invaders-mini-002`, `space-invaders-optimization-002`, `tetris-bug-001`, `tetris-feature-001`–`003`, `tower-defense-feature-001`–`004`, `tower-defense-optimization-001`); a do-nothing model passes them, so their published scores measure nothing (found: rebuilding `pong-002`–`pong-010` 2026-11-29)
+- [ ] Hollow Quake optimization tasks — rebuild `quake-opt-001` to `quake-opt-003` by `DESIGN.md` § Task Validation Rules ("A task must measure something"): each one's `make test` builds only its self-contained test file (`test_pvs.c`, `test_spatial_hash.c`, `test_lightmap.c`, which hold both the slow and the fast code) and never compiles `game/`, so a do-nothing model passes them now that Bug GDB-Q8SG's fix scores them on their tests alone (found: Bug GDB-Q8SG plan review 2026-11-30)
+- [ ] Leaderboard source — Bug GDB-79TY: `scripts/update_leaderboard.py` builds the board from the raw, untracked run folders in `results/runs/`, so regenerating it on a machine holding other runs replaces every published row (found: Bug GDB-Q8SG fix 2026-11-30)
 
 ### Testing Strategy
 Each harness defect found has a regression test; every leaderboard row has a version and a cost; the audit's sample shows no unexplained harness failures.
@@ -292,7 +301,7 @@ A run started with one command on the new Mac mini ends with an updated `results
 - `DEBT.md` with no open entry
 
 ### Tasks
-- [x] Fix every `BUG.md` entry marked Deferred
+- [ ] Fix every `BUG.md` entry marked Deferred
 - [ ] Pay every open `DEBT.md` entry
 
 ### Testing Strategy
