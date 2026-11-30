@@ -212,6 +212,7 @@ Every task validates with `mock:solution`; no task needs Caesar III files.
 
 ### Tasks
 - [ ] Audit the Feb runs for harness-caused failures: sample failed Pygame tasks for Sonnet 4.5 and Haiku 4.5 and classify each failure (model wrong, output not parsed, patch not applied, timeout, test flake); file each harness defect in `BUG.md`
+- [ ] Report a model timeout as its own outcome, not a plain failure: today `ModelTimeoutError` (`models/cli_model.py:213`, `models/api_model.py:244`) falls into the runner's catch-all (`evaluation/runner.py:396`, `evaluation/julius_evaluator.py:318`) and is scored `success=False` with only its error text, and no prompt states the model's time budget; record a timed-out flag in the result and the run log, and show timeouts apart from failures in the audit (found: Misc mail `framing-and-time-budget-experiment` 2026-11-30)
 - [ ] Find why the two OpenAI rows show no cost when GPT-5 mini pricing exists, and fix the cost path in `scripts/update_leaderboard.py` or the run log
 - [ ] Re-run GPT-5 mini and GPT-4.1 nano if the audit or the 2026-02-14 GPT-5 parameter fix shows their Feb scores are not valid
 - [ ] Choose the current models to add (Anthropic and OpenAI, flagship and small), run each on all 225 tasks, and regenerate `LEADERBOARD.md`

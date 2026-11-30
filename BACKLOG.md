@@ -1,0 +1,3 @@
+# Backlog
+
+- Framing and time-budget experiment on a task subset: three prompts (plain; "this code will be training data for a model in development"; that plus "no human reviews this output") crossed with the budget stated as a number or unstated, and a short or long cap; record per session pass/fail, timed out, pass rate without timeouts, turns, wall-clock, lines and tests written. Replicates Xinya Du's KernelBench study (https://xinyadu.github.io/blog/claude-code-sabotage.html) on non-ML tasks; needs the Phase 6 timeout outcome first, and a spend estimate Philip approves before any run; articles go to AgenticGameDevelopmentNewsletter (Misc mail `framing-and-time-budget-experiment`) (2026-11-30)
