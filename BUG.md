@@ -55,9 +55,9 @@ Which side is wrong (the validator and schema, or the tasks) is not yet decided 
 
 ---
 
-## [ ] Bug GDB-Q8SG: Quake tasks scored on performance can never score above 0.5
+## [x] Bug GDB-Q8SG: Quake tasks scored on performance can never score above 0.5
 
-**Status:** Open
+**Status:** Fixed
 
 **System:** C task scoring — `evaluation/runner.py` `_run_c_evaluation_phases` and `calculate_score`
 
@@ -73,3 +73,30 @@ Which side is wrong (the validator and schema, or the tasks) is not yet decided 
 **Verified by:** the steps to reproduce above — answer key: **Expected**
 
 **Found by:** the first `mock:solution` sweep over the Quake tasks, while teaching `mock:solution` to answer Pygame and Quake tasks (Phase 5), 2026-11-30.
+
+**Fix:** `_run_c_evaluation_phases` records the C performance phase as `{"status": "not_implemented"}`, as the Python path does, so `calculate_score` skips it and a C task is scored on its tests alone; `make compare` is no longer run, since it measures nothing about the model's code (`DESIGN.md` § Task Validation Rules: speed is judged by the tests, not wall-clock time). The published scores stand, and `LEADERBOARD.md` § Task Changes notes the five tasks (2026-11-30). After the fix, `mock:solution --engine quake` passes 10/10.
+
+**Test:** `tests/evaluation/test_c_scoring.py`
+
+---
+
+## [ ] Bug GDB-79TY: Regenerating the leaderboard replaces the published rows with whatever runs this machine holds
+
+**Status:** Open
+**Deferred:** Phase 6 — Leaderboard source line
+
+**System:** leaderboard build — `scripts/update_leaderboard.py` `load_all_results`, `main`
+
+**Description:** `update_leaderboard.py` reads every `results/runs/<run id>/` folder (`load_all_results`, `scripts/update_leaderboard.py:57`), and those folders are gitignored (`.gitignore:51`), so each machine holds its own set. `CLAUDE.md` § Model runs says the board is regenerated after a run from `results/run-log.json`, which is committed, but the script never reads that file. On this machine the folders hold January `claude:*` runs and not the February `anthropic:*` / `openai:*` runs the published board shows, so a regeneration drops all four published rows.
+
+**Steps to reproduce:**
+1. `venv/bin/python scripts/update_leaderboard.py`
+2. `git diff --stat LEADERBOARD.md results/leaderboard.json`, then `git checkout LEADERBOARD.md results/leaderboard.json`
+
+**Expected:** only the lines that the change being published alters (for example a new Task Changes entry) differ.
+
+**Actual:** every ranking row is replaced: the four published models are gone and `claude:haiku`, `claude:opus` and `claude:sonnet` take their place, the header reads `Benchmark vunknown`, and `results/leaderboard.json` changes by about 470 lines (2026-11-30, branch `fix/c-task-scoring`).
+
+**Verified by:** the steps to reproduce above — answer key: **Expected**
+
+**Found by:** regenerating `LEADERBOARD.md` for Bug GDB-Q8SG's Task Changes note, 2026-11-30; the note was written by hand instead.

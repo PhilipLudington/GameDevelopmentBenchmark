@@ -35,6 +35,7 @@ Tasks include bug fixes, features, optimizations, mini-games, memory safety, cra
 ## Task Changes
 
 - **2026-11-29:** `pong-002` to `pong-010` were rebuilt: each now has a planted bug or removed feature, tests that fail on the starting code, and a reference solution. Scores for these 9 tasks from runs before this date were measured on the earlier versions, whose tests passed on unchanged code.
+- **2026-11-30:** `quake-feat-002`, `quake-feat-003` and `quake-opt-001` to `quake-opt-003` are scored on their tests alone: their performance check, which could only score 0, no longer counts. Runs before this date scored these 5 tasks at most 0.5, so they failed whatever the answer.
 
 ## How to Run
 

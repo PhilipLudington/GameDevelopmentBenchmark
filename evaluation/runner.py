@@ -707,15 +707,13 @@ class EvaluationRunner:
             if c_result.compilation_error:
                 self.log(f"Compilation error: {c_result.compilation_error}")
 
-        # Performance evaluation for optimization tasks
+        # Performance is not scored: a task's tests judge speed (by checking the slow
+        # path is gone), never wall-clock time (DESIGN.md § Task Validation Rules).
+        # `make compare` is not run: it times code inside the test files, or needs
+        # ../solution/, which the sandbox never holds, so it says nothing about the
+        # model's code (Bug GDB-Q8SG).
         if "performance" in evaluation_methods:
-            self.log("Running performance evaluation...")
-            # Run make compare to get performance metrics
-            perf_result = sandbox.run_make(target="compare")
-            results["performance"] = {
-                "status": "completed" if perf_result.success else "failed",
-                "output": perf_result.stdout + perf_result.stderr,
-            }
+            results["performance"] = {"status": "not_implemented"}
 
         return results
 
