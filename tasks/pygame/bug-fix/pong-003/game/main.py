@@ -356,8 +356,8 @@ class Game:
             if self.player1.score >= WINNING_SCORE or self.player2.score >= WINNING_SCORE:
                 self.set_state(GameState.GAME_OVER)
             else:
-                # Reset ball, serve towards scorer
-                self.ball.reset(direction=score_result)
+                # Stop the ball until the next serve
+                self.ball.velocity = Vector2(0, 0)
 
         # Check paddle collisions
         self.ball.check_paddle_collision(self.player1)

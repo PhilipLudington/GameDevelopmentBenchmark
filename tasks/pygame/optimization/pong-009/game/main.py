@@ -231,6 +231,7 @@ class Game:
         self.state = GameState.MENU
         self.running = True
         self.frame_count = 0
+        self.last_frame_ticks = pygame.time.get_ticks()
 
         # Create game objects
         self.player1 = Paddle(50, SCREEN_HEIGHT // 2 - PADDLE_HEIGHT // 2)
@@ -381,6 +382,7 @@ class Game:
 
     def draw_scores(self) -> None:
         """Draw the score display."""
+        self.font = pygame.font.Font(None, 74)
         score1_text = self.font.render(str(self.player1.score), True, WHITE)
         score2_text = self.font.render(str(self.player2.score), True, WHITE)
 
@@ -389,6 +391,8 @@ class Game:
 
     def draw_menu(self) -> None:
         """Draw the menu screen."""
+        self.font = pygame.font.Font(None, 74)
+        self.small_font = pygame.font.Font(None, 36)
         title = self.font.render("PONG", True, WHITE)
         instruction = self.small_font.render("Press SPACE to start", True, GRAY)
 
@@ -455,14 +459,22 @@ class Game:
             self.handle_continuous_input()
             self.update()
             self.draw()
+            pygame.display.update()
 
             self.frame_count += 1
-            self.clock.tick(FPS)
+            self.wait_for_next_frame()
 
             if max_frames and self.frame_count >= max_frames:
                 break
 
         pygame.quit()
+
+    def wait_for_next_frame(self) -> None:
+        """Hold the frame rate at FPS."""
+        frame_end = self.last_frame_ticks + 1000 // FPS
+        while pygame.time.get_ticks() < frame_end:
+            pass
+        self.last_frame_ticks = pygame.time.get_ticks()
 
     def step(self) -> dict:
         """Execute one frame (for testing/automation).
@@ -474,8 +486,9 @@ class Game:
         self.handle_continuous_input()
         self.update()
         self.draw()
+        pygame.display.update()
         self.frame_count += 1
-        self.clock.tick(FPS)
+        self.wait_for_next_frame()
 
         return {
             "state": self.state.name,

@@ -15,10 +15,10 @@ The main game file is `game/main.py`.
 ## Expected Behavior
 
 After your implementation:
-- Pressing P during gameplay should pause the game
-- A "PAUSED" message should be displayed
-- Pressing P or SPACE while paused should resume the game
-- The game state should freeze while paused (ball and paddles don't move)
+- Pressing P during gameplay should pause the game: `game.state` becomes `GameState.PAUSED`
+- A "PAUSED" message should be displayed, rendered with a `pygame.font.Font`
+- Pressing P or SPACE while paused should resume the game (`GameState.PLAYING`)
+- The game state should freeze while paused (ball and paddles don't move when `Game.update()` runs)
 
 ## Hints
 

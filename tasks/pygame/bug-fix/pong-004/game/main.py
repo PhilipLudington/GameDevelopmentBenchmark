@@ -97,10 +97,9 @@ class Paddle:
         paddle_center = self.rect.centery
         ball_center = ball.rect.centery
 
-        # Add some delay/imperfection to make AI beatable
-        if ball_center < paddle_center - 10:
+        if ball_center < paddle_center:
             self.move_up()
-        elif ball_center > paddle_center + 10:
+        elif ball_center > paddle_center:
             self.move_down()
 
     def reset(self) -> None:

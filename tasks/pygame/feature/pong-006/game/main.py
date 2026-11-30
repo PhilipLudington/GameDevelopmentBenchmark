@@ -43,7 +43,6 @@ class GameState(Enum):
     """Game state enumeration."""
     MENU = auto()
     PLAYING = auto()
-    PAUSED = auto()
     GAME_OVER = auto()
 
 
@@ -274,20 +273,6 @@ class Game:
         """
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
-                self.set_state(GameState.PAUSED)
-            elif event.key == pygame.K_p:
-                self.set_state(GameState.PAUSED)
-
-    def handle_paused_input(self, event: pygame.event.Event) -> None:
-        """Handle input while paused.
-
-        Args:
-            event: Pygame event
-        """
-        if event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_SPACE or event.key == pygame.K_p:
-                self.set_state(GameState.PLAYING)
-            elif event.key == pygame.K_ESCAPE:
                 self.set_state(GameState.MENU)
 
     def handle_game_over_input(self, event: pygame.event.Event) -> None:
@@ -314,8 +299,6 @@ class Game:
                 self.handle_menu_input(event)
             elif self.state == GameState.PLAYING:
                 self.handle_playing_input(event)
-            elif self.state == GameState.PAUSED:
-                self.handle_paused_input(event)
             elif self.state == GameState.GAME_OVER:
                 self.handle_game_over_input(event)
 
@@ -395,20 +378,6 @@ class Game:
         self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, SCREEN_HEIGHT // 3))
         self.screen.blit(instruction, (SCREEN_WIDTH // 2 - instruction.get_width() // 2, SCREEN_HEIGHT // 2))
 
-    def draw_paused(self) -> None:
-        """Draw the paused overlay."""
-        # Semi-transparent overlay
-        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
-        overlay.fill(BLACK)
-        overlay.set_alpha(128)
-        self.screen.blit(overlay, (0, 0))
-
-        paused_text = self.font.render("PAUSED", True, WHITE)
-        instruction = self.small_font.render("Press SPACE to resume", True, GRAY)
-
-        self.screen.blit(paused_text, (SCREEN_WIDTH // 2 - paused_text.get_width() // 2, SCREEN_HEIGHT // 3))
-        self.screen.blit(instruction, (SCREEN_WIDTH // 2 - instruction.get_width() // 2, SCREEN_HEIGHT // 2))
-
     def draw_game_over(self) -> None:
         """Draw the game over screen."""
         winner = "Player 1" if self.player1.score >= WINNING_SCORE else "Player 2"
@@ -430,14 +399,6 @@ class Game:
             self.player1.draw(self.screen)
             self.player2.draw(self.screen)
             self.ball.draw(self.screen)
-        elif self.state == GameState.PAUSED:
-            # Draw game state behind pause overlay
-            self.draw_center_line()
-            self.draw_scores()
-            self.player1.draw(self.screen)
-            self.player2.draw(self.screen)
-            self.ball.draw(self.screen)
-            self.draw_paused()
         elif self.state == GameState.GAME_OVER:
             self.draw_scores()
             self.draw_game_over()

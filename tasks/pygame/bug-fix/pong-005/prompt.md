@@ -19,6 +19,7 @@ After your fix:
 - Ball hitting the top of the paddle should bounce upward
 - Ball hitting the bottom of the paddle should bounce downward
 - The angle should be proportional to how far from center the ball hits
+- The new angle depends only on where the ball hits, not on the angle it arrived at
 
 ## Testing
 

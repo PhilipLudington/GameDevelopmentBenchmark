@@ -238,6 +238,29 @@ def build_leaderboard(models: dict, tasks_dir: Path) -> dict:
     }
 
 
+# Tasks changed after scores for them were published. Their ids and old scores stand
+# (DESIGN.md § Task Validation Rules, "A rebuilt task keeps its id").
+TASK_CHANGES = [
+    (
+        "2026-11-29",
+        "`pong-002` to `pong-010` were rebuilt: each now has a planted bug or removed "
+        "feature, tests that fail on the starting code, and a reference solution. "
+        "Scores for these 9 tasks from runs before this date were measured on the "
+        "earlier versions, whose tests passed on unchanged code.",
+    ),
+]
+
+
+def task_changes_markdown() -> list[str]:
+    """The Task Changes section, one bullet per entry of TASK_CHANGES."""
+    if not TASK_CHANGES:
+        return []
+    lines = ["", "## Task Changes", ""]
+    for date, note in TASK_CHANGES:
+        lines.append(f"- **{date}:** {note}")
+    return lines
+
+
 def generate_markdown(leaderboard: dict) -> str:
     """Generate LEADERBOARD.md content."""
     lines = [
@@ -315,7 +338,9 @@ def generate_markdown(leaderboard: dict) -> str:
                 else:
                     cols.append("—")
             lines.append(f"| **{entry['model']}** | {' | '.join(cols)} |")
-    
+
+    lines.extend(task_changes_markdown())
+
     lines.extend([
         "",
         "## How to Run",

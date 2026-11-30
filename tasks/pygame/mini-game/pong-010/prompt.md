@@ -18,11 +18,20 @@ After your implementation:
 - 4 paddles: top, bottom, left, and right sides of screen
 - Player 1: Left paddle (W/S keys)
 - Player 2: Right paddle (Up/Down arrows)
-- Player 3: Top paddle (Q/E keys or similar)
-- Player 4: Bottom paddle (Z/C keys or similar)
+- Player 3: Top paddle (Q moves left, E moves right)
+- Player 4: Bottom paddle (Z moves left, C moves right)
+- Paddles stay on screen
 - Ball bounces off all paddles
-- Players lose a life when ball passes their paddle
+- Each player starts with 3 lives
+- Players lose a life when ball passes their paddle and leaves the screen by their side; the ball is then served again from the center
+- A player with no lives left is out: their paddle is gone and their side becomes a wall the ball bounces off
 - Last player standing wins
+
+## Interface the tests use
+
+- `Game.paddles`: a dict from `"left"`, `"right"`, `"top"` and `"bottom"` to that side's paddle; each paddle has a `pygame.Rect` `rect` (upright on the left and right, flat on the top and bottom) and `lives`
+- `Game.winner`: `None` while the game is on; when one player is left, the game goes to `GameState.GAME_OVER` and `winner` is that player's side name
+- `Game.ball` keeps its `rect` and `velocity`, and `Game.update()` runs one frame of play
 
 ## Hints
 

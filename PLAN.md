@@ -178,10 +178,20 @@ Every task validates with `mock:solution`; no task needs Caesar III files.
   Verified by: `./run-tests.sh` exits 0 and writes `.test-results.json` with the four fields, its `passed`/`failed` equal to pytest's own summary line for the same run, and a broken shipped task makes it exit non-zero with `failed` > 0; `./run-build.sh` exits 0 and writes `.build-results.json` with the four fields and `success: true` — answer key: `~/.claude/docs/airtower.md` § Test Status Integration and § Build Status Integration, and pytest's summary line
   (completed 2026-11-22)
   Reviewed: 2026-11-22 7279eeab (gaps 10, Philip 0)
-- [ ] Write reference solutions for the 9 Pong tasks with none (`pong-002` to `pong-010`), so `mock:solution` can answer every task; due before the Phase 5 `mock:solution` proof (decided 2026-11-22, `docs/decisions/2026-11-22-task-rules-are-the-truth.md`)
+- [x] Rebuild the 9 hollow Pong tasks (`pong-002` to `pong-010`) so each measures something: plant the bug or remove the feature in `game/`, write tests that fail on it, then write the reference solution that passes; due before the Phase 5 `mock:solution` proof (decided 2026-11-22, `docs/decisions/2026-11-22-task-rules-are-the-truth.md`; rebuilt, not answer files: `docs/decisions/2026-11-29-rebuild-hollow-pong-tasks.md`)
+  Each task's `game/main.py` gets its bug planted or its feature removed first, then its solution is written; a solution that copies `game/` is not one (Philip, 2026-11-29)
+  Each task gets real tests that fail on `game/` and pass on the solution, in place of the two load-and-menu checks (Philip, 2026-11-29)
+  Teaching `mock:solution` to answer Pygame and Quake tasks is not this item: it is its own Phase 5 task, due before the Mac mini's 225-task proof (Philip, 2026-11-29)
+  The task ids stay and the old published scores stand; `LEADERBOARD.md` notes that these 9 tasks changed on the rebuild date (Philip, 2026-11-29)
+  `pong-009` gets planted slow code in `game/`, and its tests check the slow path is gone by counting work (calls), not by timing (Philip, 2026-11-29)
+  Where a prompt gives a range (`pong-007`'s 5-10%), the tests accept any value in it; keys and counts are one fixed value, and the prompt is edited to name it (Philip, 2026-11-29)
   A task's score counts its unit tests only: the gameplay and performance phases return `not_implemented` and `calculate_score` skips them, so a solution is correct when it passes the task's unit tests (code: `evaluation/runner.py:320-330`, `:353-363`)
   Once the 9 solutions land every task has a reference solution, so this item adds `--strict` to the gate's validation sweep (rule: `DESIGN.md` § Task Validation Rules, Strictness; `docs/decisions/2026-11-22-task-rules-are-the-truth.md` § What it does not settle)
   Each solution is a full-file `solution/main.py`, as `pong-001` ships, matching the Pygame runner's full-file reply format (builder's choice; code: `tasks/pygame/bug-fix/pong-001/solution/main.py`, `evaluation/runner.py:171-180`)
+  Verified by: each rebuilt task's tests fail on `game/` and pass on `solution/` — answer key: `PLAN.md` Phase 1 Testing Strategy ("reference solution passes, broken code fails"); and plain and `--strict` validation pass on the 9 folders — answer key: `DESIGN.md` § Task Validation Rules
+  (completed 2026-11-29)
+  Reviewed: 2026-11-29 30b5f01d (gaps 10, Philip 6)
+- [ ] Teach `mock:solution` to answer Pygame and Quake tasks: the runner passes the task folder to the model, and `mock:solution` answers with the task's `solution/` source files (today it reads only Julius patch files and errors on every other task); due before the Mac mini's 225-task `mock:solution` proof (Philip, 2026-11-29, `docs/decisions/2026-11-29-rebuild-hollow-pong-tasks.md`)
 - [ ] Set up the new Mac mini for benchmark runs: venv from `requirements.txt`, API keys for Anthropic and OpenAI, Julius and Quake build dependencies; prove it with one `mock:solution` pass over all 225 tasks
 
 ### Testing Strategy
@@ -206,6 +216,7 @@ Every task validates with `mock:solution`; no task needs Caesar III files.
 - [ ] Re-run GPT-5 mini and GPT-4.1 nano if the audit or the 2026-02-14 GPT-5 parameter fix shows their Feb scores are not valid
 - [ ] Choose the current models to add (Anthropic and OpenAI, flagship and small), run each on all 225 tasks, and regenerate `LEADERBOARD.md`
 - [ ] Pong gameplay bot that can win against the built-in AI (left open from the original Phase 1.2.2)
+- [ ] Hollow Pygame tasks — rebuild every shipped task whose tests pass on its unchanged starting code, by `DESIGN.md` § Task Validation Rules ("A task must measure something"): `pong-001` (its `game/main.py` is the working baseline, and all 11 of its tests pass on it) and the 32 tasks whose tests are the generator's placeholder (`TODO: Add specific tests`: `asteroids-feature-002`–`004`, `asteroids-mini-001`, `asteroids-optimization-001`, `breakout-feature-008`, `-009`, `breakout-mini-002`, `platformer-feature-001`–`004`, `platformer-mini-001`, `pong-feature-011`, `-012`, `pong-mini-002`, `snake-feature-008`, `-009`, `snake-mini-002`, `space-invaders-feature-005`, `-006`, `space-invaders-mini-002`, `space-invaders-optimization-002`, `tetris-bug-001`, `tetris-feature-001`–`003`, `tower-defense-feature-001`–`004`, `tower-defense-optimization-001`); a do-nothing model passes them, so their published scores measure nothing (found: rebuilding `pong-002`–`pong-010` 2026-11-29)
 
 ### Testing Strategy
 Each harness defect found has a regression test; every leaderboard row has a version and a cost; the audit's sample shows no unexplained harness failures.

@@ -274,11 +274,23 @@ shipped task and the rules disagree, the rules are right and the task is changed
   - Pygame and Quake: `game/` holds the starting code.
   - Julius: `buggy.patch` and `solution/fix.patch`, with no `game/`. A Julius task
     missing either patch fails validation.
+- **A task must measure something:** its tests fail on the starting code and pass on the
+  reference solution. A task whose tests pass on unchanged starting code is hollow and is
+  rebuilt: the bug is planted or the feature removed in `game/`, real tests are written,
+  then the solution (Philip, 2026-11-29, rebuilding `pong-002` to `pong-010`;
+  `docs/decisions/2026-11-29-rebuild-hollow-pong-tasks.md`).
+  - An optimization task plants slow code in `game/`, and its tests check that the slow
+    path is gone (for example by counting calls), not wall-clock time.
+  - Where a prompt gives a range (a 5–10% speed increase), the tests accept any value in
+    it. Keys and counts are one fixed value, and the prompt names it.
+- **A rebuilt task keeps its id:** its old published scores stand, and `LEADERBOARD.md`
+  notes the tasks that changed and the date.
 - **The checks must still fail bad tasks:** the validator's tests include broken tasks
   that must fail (for example a Pygame task with no `game/`, or a Julius task with no
   patch), so a gate that passes everything cannot go unnoticed.
-- **Strictness:** the test gate runs plain validation. `--strict` (warnings become
-  failures) joins the gate once every task has a reference solution.
+- **Strictness:** the test gate runs both plain and `--strict` validation (warnings
+  become failures) on every shipped task. `--strict` joined the gate on 2026-11-29, once
+  every task had a reference solution.
 
 ---
 

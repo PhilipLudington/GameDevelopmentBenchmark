@@ -32,6 +32,10 @@ Tasks include bug fixes, features, optimizations, mini-games, memory safety, cra
 | **openai:gpt-5-mini** | 15.6% | 1.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
 | **openai:gpt-4.1-nano** | 0.0% | 0.0% | 0.0% | 0.0% | 10.5% | 0.0% | 0.0% | 0.0% |
 
+## Task Changes
+
+- **2026-11-29:** `pong-002` to `pong-010` were rebuilt: each now has a planted bug or removed feature, tests that fail on the starting code, and a reference solution. Scores for these 9 tasks from runs before this date were measured on the earlier versions, whose tests passed on unchanged code.
+
 ## How to Run
 
 ```bash
