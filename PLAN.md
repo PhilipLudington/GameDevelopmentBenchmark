@@ -42,6 +42,8 @@ benchmark run from completing on the main machine.
   Verified by: BUG.md Bug 1's steps to reproduce — answer key: its **Expected** 0 (rule: `rules/plan-format.md` § Verified by); and each broken-task case `DESIGN.md` § Task Validation Rules names fails validation — answer key: that section
   (completed 2026-11-22)
   Reviewed: 2026-11-22 41d8331d (gaps 11, Philip 7)
+- [ ] C task scoring — Bug GDB-Q8SG: the 5 Quake tasks scored on performance can never pass, since the C runner's performance result never sets `meets_target` and `calculate_score` counts it as 0.0 (blocks Phase 5: the Mac mini's 225-task `mock:solution` proof) (found: mock:solution sweep 2026-11-30, Bug GDB-Q8SG)
+- [ ] Pygame reference solutions — Bug GDB-YYFY: 22 Pygame tasks ship their starting code as `solution/main.py`, so their reference solutions fail their own tests (blocks Phase 5: the Mac mini's 225-task `mock:solution` proof) (found: mock:solution sweep 2026-11-30, Bug GDB-YYFY)
 
 ---
 
@@ -191,7 +193,18 @@ Every task validates with `mock:solution`; no task needs Caesar III files.
   Verified by: each rebuilt task's tests fail on `game/` and pass on `solution/` — answer key: `PLAN.md` Phase 1 Testing Strategy ("reference solution passes, broken code fails"); and plain and `--strict` validation pass on the 9 folders — answer key: `DESIGN.md` § Task Validation Rules
   (completed 2026-11-29)
   Reviewed: 2026-11-29 30b5f01d (gaps 10, Philip 6)
-- [ ] Teach `mock:solution` to answer Pygame and Quake tasks: the runner passes the task folder to the model, and `mock:solution` answers with the task's `solution/` source files (today it reads only Julius patch files and errors on every other task); due before the Mac mini's 225-task `mock:solution` proof (Philip, 2026-11-29, `docs/decisions/2026-11-29-rebuild-hollow-pong-tasks.md`)
+- [x] Teach `mock:solution` to answer Pygame and Quake tasks: the runner passes the task folder to the model, and `mock:solution` answers with the task's `solution/` source files (today it reads only Julius patch files and errors on every other task); due before the Mac mini's 225-task `mock:solution` proof (Philip, 2026-11-29, `docs/decisions/2026-11-29-rebuild-hollow-pong-tasks.md`)
+  `mock:solution` answers as a model does: one fenced full-file block per solution file (`python main.py`, `c r_bsp.c`), read by the runner's own parsers, as the Julius mock's fenced `diff` reply is read by its parser (code: `models/cli_model.py:145-151`; `evaluation/runner.py:448`, `:529`)
+  A Pygame or Quake task whose `solution/` is missing or holds no source file makes the mock raise `ModelError` naming the folder, as the Julius branch does for a missing patch (code: `models/cli_model.py:134-136`)
+  This item makes the mock answer; the full 225-task sweep is the next task's proof on the Mac mini, and a reference solution found failing here goes to its home by the four-homes rule (rule: `PLAN.md` Phase 5 Testing Strategy; global `CLAUDE.md` § Found issues)
+  Checking that broken code fails (`mock:pass`) and the 33 hollow Pygame tasks are not this item (rule: `PLAN.md` Phase 6, hollow Pygame tasks)
+  The mock tells the engines apart by `task.json`'s `engine` field; `julius` keeps today's patch path unchanged (builder's choice)
+  Source files are the top-level `*.py` of `solution/` for Pygame and `*.c` / `*.h` for Quake, sorted by name; subfolders such as `__pycache__` are skipped (builder's choice; code: `scripts/validate_task.py:209-213`)
+  The Pygame and Quake runners add `task_dir` to the model context; no real model reads it, since prompts are built only from `system`, `messages` and `files` (builder's choice; code: `models/cli_model.py:221-250`, `models/api_model.py:95-147`)
+  Verified by: `scripts/run_benchmark.py -m mock:solution` passes `pong-002` to `pong-010` and the Julius tasks still pass, and on a machine whose compiler builds the Quake tests, the Quake tasks pass — answer key: the rebuilt Pong tasks' own tests passing on `solution/` (`tests/tasks/test_rebuilt_pong_tasks.py`, PR 11) and `PLAN.md` Phase 1 and Phase 2 Testing Strategy ("every task validates with `mock:solution`")
+  Swept 2026-11-30: Julius 50/50, Pygame 143/165 with `pong-001` to `pong-010` all passing (the 22 failures are Bug GDB-YYFY), Quake 5/10 (the 5 failures pass every unit test and are Bug GDB-Q8SG's scoring)
+  (completed 2026-11-30)
+  Reviewed: 2026-11-30 b814e8a9 (gaps 9, Philip 0)
 - [ ] Set up the new Mac mini for benchmark runs: venv from `requirements.txt`, API keys for Anthropic and OpenAI, Julius and Quake build dependencies; prove it with one `mock:solution` pass over all 225 tasks
 
 ### Testing Strategy

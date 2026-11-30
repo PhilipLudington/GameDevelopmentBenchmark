@@ -3,6 +3,7 @@
 import json
 import subprocess
 import shutil
+from pathlib import Path
 from typing import Any
 
 from models.base import (
@@ -13,6 +14,41 @@ from models.base import (
     ModelInterface,
     ModelTimeoutError,
 )
+
+
+# Source files mock:solution answers with, per engine whose tasks take full-file replies.
+# Only the top level of solution/ counts, so __pycache__ and other subfolders are skipped.
+SOLUTION_SOURCE_GLOBS: dict[str, tuple[str, ...]] = {
+    "pygame": ("*.py",),
+    "quake": ("*.c", "*.h"),
+}
+
+# The fence language each engine's reply parser reads.
+_FENCE_LANGUAGE = {"pygame": "python", "quake": "c"}
+
+
+def _full_file_reply(solution_dir: Path, engine: str) -> str:
+    """Build a model-style reply: one fenced full-file block per solution source file.
+
+    The blocks use the format the runner asks real models for (```python main.py,
+    ```c r_bsp.c), so the runner's own parsers read them.
+
+    Raises:
+        ModelError: solution/ is missing or holds no source file for the engine.
+    """
+    files: list[Path] = []
+    if solution_dir.is_dir():
+        for pattern in SOLUTION_SOURCE_GLOBS[engine]:
+            files.extend(p for p in solution_dir.glob(pattern) if p.is_file())
+    if not files:
+        raise ModelError(f"Solution source files not found: {solution_dir}")
+
+    language = _FENCE_LANGUAGE[engine]
+    blocks = [
+        f"```{language} {path.name}\n{path.read_text()}\n```"
+        for path in sorted(files, key=lambda p: p.name)
+    ]
+    return "\n\n".join(blocks)
 
 
 class CLIModel(ModelInterface):
@@ -96,10 +132,10 @@ class CLIModel(ModelInterface):
         - mock:pass - Returns a simple successful response
         - mock:fail - Raises an error
         - mock:echo - Echoes back the prompt
-        - mock:solution - Returns the solution patch from task directory
+        - mock:solution - Answers with the task's reference solution: the
+          solution/ source files as full-file blocks for Pygame and Quake tasks,
+          the solution patch for Julius tasks
         """
-        from pathlib import Path
-
         mode = self.config.model_id
 
         if mode == "fail":
@@ -123,13 +159,20 @@ class CLIModel(ModelInterface):
 
             task_path = Path(task_dir)
 
-            # Check if this is a synthetic task (doesn't need reversed patch)
             task_json = task_path / "task.json"
-            is_synthetic = False
+            task_data: dict[str, Any] = {}
             if task_json.exists():
-                import json
                 task_data = json.loads(task_json.read_text())
-                is_synthetic = task_data.get("commit") == "synthetic"
+
+            engine = task_data.get("engine")
+            if engine in SOLUTION_SOURCE_GLOBS:
+                return GenerationResult(
+                    content=_full_file_reply(task_path / "solution", engine),
+                    model="mock:solution",
+                )
+
+            # Julius: a synthetic task doesn't need a reversed patch
+            is_synthetic = task_data.get("commit") == "synthetic"
 
             if is_synthetic:
                 # For synthetic tasks, use solution/fix.patch as-is
