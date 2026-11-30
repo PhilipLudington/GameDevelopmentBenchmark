@@ -16,8 +16,9 @@ The main game file is `game/main.py`. Focus on the `Paddle.update_ai()` method.
 
 After your fix:
 - AI paddle should move smoothly without oscillating
-- AI should have a dead zone where it doesn't move if close enough to target
-- Movement should be stable regardless of ball position
+- AI should have a dead zone where it doesn't move if close enough to target: a ball within 3 pixels of the paddle's center never moves it
+- Movement should be stable regardless of ball position: against a ball that is not moving, the paddle comes to rest, including when the ball is at the top or bottom edge of the screen
+- The AI still follows a ball that is far away
 
 ## Hints
 

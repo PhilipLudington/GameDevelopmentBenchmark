@@ -129,7 +129,6 @@ class Ball:
         )
         self.velocity = Vector2(BALL_SPEED, BALL_SPEED)
         self.speed = BALL_SPEED
-        self.speed_increment = 0.2  # Speed increase per hit
 
     def reset(self, direction: int = 1) -> None:
         """Reset ball to center.
@@ -191,9 +190,6 @@ class Ball:
             relative_y = (self.rect.centery - paddle.rect.centery) / (PADDLE_HEIGHT / 2)
             self.velocity.y = relative_y * self.speed
 
-            # Increase speed slightly
-            self.speed += self.speed_increment
-            speed_ratio = self.speed / BALL_SPEED
             self.velocity.x = self.velocity.x / abs(self.velocity.x) * self.speed if self.velocity.x != 0 else self.speed
 
             return True

@@ -186,7 +186,8 @@ GameDevelopmentBenchmark/
 │
 ├── results/runs/               # Evaluation outputs
 ├── leaderboard/                # Static leaderboard
-└── .github/workflows/          # CI/CD pipelines
+├── run-tests.sh                # Test gate (whole suite, task validation included)
+└── run-build.sh                # Build gate (compile, import, pip check)
 ```
 
 ## Model Support
@@ -310,25 +311,25 @@ python baselines/pygame/pong/main.py --headless --frames 1000
 pytest baselines/pygame/pong/tests/ -v
 ```
 
-## CI/CD
+## Checks and Runs
 
-### GitHub Actions Workflows
-
-- **ci.yml**: Validates task schemas, runs tests, lints code on PRs
-- **benchmark.yml**: Runs scheduled benchmarks and updates leaderboard
-
-### Running Locally
+There is no hosted CI. The checks run locally through two wrapper scripts, before every
+commit:
 
 ```bash
-# Validate all tasks
-for task in tasks/*/*/*/*/; do
+./run-build.sh    # byte-compiles the code, imports every module, runs pip check
+./run-tests.sh    # the whole test suite, including validation of every shipped task
+```
+
+To validate tasks by hand, one task folder per call:
+
+```bash
+for task in tasks/*/*/*/; do
   python scripts/validate_task.py "$task" --quiet
 done
-
-# Run all tests
-pytest tests/ -v
-pytest baselines/pygame/pong/tests/ -v
 ```
+
+Benchmark runs are started by hand, on demand; nothing runs on a schedule.
 
 ## Benchmark Results
 

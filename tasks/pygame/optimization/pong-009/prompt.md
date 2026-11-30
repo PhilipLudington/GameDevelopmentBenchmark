@@ -16,9 +16,11 @@ The main game file is `game/main.py`. Focus on the game loop and rendering.
 
 After your optimization:
 - CPU usage should be significantly reduced (target: under 25%)
-- Game should still run at 60 FPS
+- Game should still run at 60 FPS, waiting for each frame with the game's `self.clock` (a `pygame.time.Clock`), once per frame
 - Gameplay should feel identical to before
 - No visual or gameplay regressions
+
+The tests count the work done per frame rather than timing it, so they pass or fail the same way on any machine.
 
 ## Hints
 

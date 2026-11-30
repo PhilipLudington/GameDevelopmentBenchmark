@@ -384,8 +384,8 @@ class Game:
         score1_text = self.font.render(str(self.player1.score), True, WHITE)
         score2_text = self.font.render(str(self.player2.score), True, WHITE)
 
-        self.screen.blit(score1_text, (SCREEN_WIDTH // 4 - score1_text.get_width() // 2, 30))
-        self.screen.blit(score2_text, (3 * SCREEN_WIDTH // 4 - score2_text.get_width() // 2, 30))
+        self.screen.blit(score1_text, (3 * SCREEN_WIDTH // 4 - score1_text.get_width() // 2, 30))
+        self.screen.blit(score2_text, (SCREEN_WIDTH // 4 - score2_text.get_width() // 2, 30))
 
     def draw_menu(self) -> None:
         """Draw the menu screen."""

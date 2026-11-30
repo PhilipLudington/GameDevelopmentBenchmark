@@ -15,10 +15,12 @@ The main game file is `game/main.py`. Focus on the `Ball` class.
 ## Expected Behavior
 
 After your implementation:
-- Ball should start at normal speed
-- Each paddle hit should increase ball speed by a small amount (e.g., 5-10%)
+Speed here is the ball's horizontal speed, `abs(ball.velocity.x)`.
+
+- Ball should start at normal speed (`BALL_SPEED`)
+- Each paddle hit should increase ball speed by 5-10%: any amount in that range is accepted
 - Speed should reset to normal after a point is scored
-- There should be a maximum speed cap to keep the game playable
+- There should be a maximum speed cap of 10 (twice `BALL_SPEED`) to keep the game playable: the speed rises to 10 and stays there
 
 ## Testing
 

@@ -179,6 +179,14 @@ def test_every_shipped_task_validates(task_dir):
     assert result.exit_code == 0, result.output
 
 
+@pytest.mark.parametrize("task_dir", SHIPPED_TASKS, ids=lambda p: str(p.relative_to(REPO_ROOT)))
+def test_every_shipped_task_validates_strict(task_dir):
+    # Every task has a reference solution since 2026-11-29, so warnings fail the gate too
+    # (DESIGN.md § Task Validation Rules, Strictness).
+    result = run_validate(task_dir, "--strict")
+    assert result.exit_code == 0, result.output
+
+
 def test_shipped_task_ids_are_unique():
     ids = [json.loads((d / "task.json").read_text())["id"] for d in SHIPPED_TASKS]
     assert len(ids) == len(set(ids))

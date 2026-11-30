@@ -187,10 +187,6 @@ class Ball:
                 self.rect.left = paddle.rect.right
                 self.velocity.x = abs(self.velocity.x)
 
-            # Adjust angle based on where ball hit paddle
-            relative_y = (self.rect.centery - paddle.rect.centery) / (PADDLE_HEIGHT / 2)
-            self.velocity.y = relative_y * self.speed
-
             # Increase speed slightly
             self.speed += self.speed_increment
             speed_ratio = self.speed / BALL_SPEED
