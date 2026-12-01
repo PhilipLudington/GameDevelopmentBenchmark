@@ -103,6 +103,8 @@ class Snake:
         self.direction = Direction.RIGHT
         self.next_direction = Direction.RIGHT
         self.grow_pending = 0
+        # When True the head wraps to the opposite edge instead of leaving the grid
+        self.wrap_around = False
 
         # Initialize snake body
         for i in range(INITIAL_SNAKE_LENGTH):
@@ -137,6 +139,8 @@ class Snake:
         # Calculate new head position
         dx, dy = self.direction.value
         new_head = Position(self.head.x + dx, self.head.y + dy)
+        if self.wrap_around:
+            new_head = self.wrap_position(new_head)
 
         # Insert new head at the front
         self.body.insert(0, new_head)
@@ -146,6 +150,20 @@ class Snake:
             self.grow_pending -= 1
         else:
             self.body.pop()
+
+    def wrap_position(self, pos: Position) -> Position:
+        """Wrap position to opposite side of grid.
+
+        Args:
+            pos: Position that may lie outside the grid
+
+        Returns:
+            The equivalent position inside the grid
+        """
+        return Position(
+            pos.x % GRID_WIDTH,
+            pos.y % GRID_HEIGHT
+        )
 
     def grow(self, amount: int = 1) -> None:
         """Schedule the snake to grow.
@@ -159,8 +177,10 @@ class Snake:
         """Check if the snake has hit a wall.
 
         Returns:
-            True if collision detected
+            True if collision detected (never when wrap_around is enabled)
         """
+        if self.wrap_around:
+            return False
         head = self.head
         return (
             head.x < 0 or
@@ -299,10 +319,23 @@ class Game:
         self.score = 0
         self.high_score = 0
 
+        # Wrap-around walls mode (toroidal grid); off by default
+        self.wrap_around = False
+
         # Callbacks for testing
         self.on_score: Optional[Callable[[int], None]] = None
         self.on_state_change: Optional[Callable[[GameState], None]] = None
         self.on_death: Optional[Callable[[str], None]] = None
+
+    @property
+    def wrap_around(self) -> bool:
+        """Whether the snake wraps around the grid edges instead of dying."""
+        return self._wrap_around
+
+    @wrap_around.setter
+    def wrap_around(self, enabled: bool) -> None:
+        self._wrap_around = bool(enabled)
+        self.snake.wrap_around = self._wrap_around
 
     def reset_game(self) -> None:
         """Reset the game to initial state."""
@@ -321,6 +354,8 @@ class Game:
             if event.key == pygame.K_SPACE:
                 self.reset_game()
                 self.set_state(GameState.PLAYING)
+            elif event.key == pygame.K_m:
+                self.wrap_around = not self.wrap_around
             elif event.key == pygame.K_ESCAPE:
                 self.running = False
 
@@ -448,10 +483,14 @@ class Game:
         title = self.font.render("SNAKE", True, GREEN)
         instruction = self.small_font.render("Press SPACE to start", True, GRAY)
         controls = self.small_font.render("Arrow keys or WASD to move", True, GRAY)
+        mode = self.small_font.render(
+            f"Wrap-around walls: {'ON' if self.wrap_around else 'OFF'} (M to toggle)", True, GRAY
+        )
 
         self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, SCREEN_HEIGHT // 3))
         self.screen.blit(instruction, (SCREEN_WIDTH // 2 - instruction.get_width() // 2, SCREEN_HEIGHT // 2))
         self.screen.blit(controls, (SCREEN_WIDTH // 2 - controls.get_width() // 2, SCREEN_HEIGHT // 2 + 40))
+        self.screen.blit(mode, (SCREEN_WIDTH // 2 - mode.get_width() // 2, SCREEN_HEIGHT // 2 + 80))
 
     def draw_paused(self) -> None:
         """Draw the paused overlay."""

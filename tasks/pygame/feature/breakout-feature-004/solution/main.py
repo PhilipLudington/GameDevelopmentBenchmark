@@ -5,7 +5,7 @@ A baseline implementation for the Game Development Benchmark.
 Features:
 - Paddle controlled by left/right arrow keys or A/D
 - Ball physics with angle-based reflections
-- Multiple rows of colored bricks
+- Multiple rows of colored bricks; top rows take several hits to break
 - Scoring system
 - Lives system
 - Game states (menu, playing, paused, game over, victory)
@@ -15,7 +15,7 @@ Features:
 import argparse
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Callable, Optional
 
@@ -54,6 +54,10 @@ BRICK_LEFT_OFFSET = (SCREEN_WIDTH - (BRICK_COLS * (BRICK_WIDTH + BRICK_PADDING) 
 # Game settings
 INITIAL_LIVES = 3
 POINTS_PER_BRICK = 10
+MAX_BRICK_HEALTH = 3
+
+# Color brightness by remaining health: full, slightly darker, much darker
+DAMAGE_SHADES = {3: 1.0, 2: 0.65, 1: 0.35}
 
 # Colors
 WHITE = (255, 255, 255)
@@ -183,13 +187,67 @@ class Ball:
         self.velocity.y = -self.speed * math.cos(angle)
 
 
+def health_for_row(row: int) -> int:
+    """Hits a brick in this row needs: top rows 3, middle rows 2, bottom row 1."""
+    if row < 2:
+        return 3
+    if row < BRICK_ROWS - 1:
+        return 2
+    return 1
+
+
+def shade(color: tuple, factor: float) -> tuple:
+    """Darken a color by a brightness factor in [0, 1]."""
+    return tuple(max(0, min(255, int(c * factor))) for c in color)
+
+
 @dataclass
 class Brick:
-    """A single brick that can be destroyed."""
+    """A single brick that can take one or more hits before breaking."""
     row: int
     col: int
     color: tuple
     alive: bool = True
+    health: int = field(default=0)
+    max_health: int = field(default=0)
+
+    def __post_init__(self):
+        if self.max_health <= 0:
+            self.max_health = health_for_row(self.row)
+        if self.health <= 0:
+            self.health = self.max_health
+
+    def take_damage(self, amount: int = 1) -> bool:
+        """Take a hit; the brick dies when its health reaches 0.
+
+        Returns:
+            True if this hit destroyed the brick.
+        """
+        if not self.alive:
+            return False
+        self.health = max(0, self.health - amount)
+        if self.health == 0:
+            self.alive = False
+            return True
+        return False
+
+    @property
+    def current_color(self) -> tuple:
+        """Brick color for its remaining health: darker as it takes damage."""
+        if self.health >= self.max_health:
+            return self.color
+        return shade(self.color, DAMAGE_SHADES.get(self.health, DAMAGE_SHADES[1]))
+
+    @property
+    def points_per_hit(self) -> int:
+        """Partial points awarded for a hit that does not break the brick."""
+        return self.points // self.max_health
+
+    def points_for_hit(self, destroyed: bool) -> int:
+        """Points for one hit; the hits on a brick add up to its full value."""
+        if destroyed:
+            return self.points - self.points_per_hit * (self.max_health - 1)
+        return self.points_per_hit
 
     @property
     def x(self) -> int:
@@ -386,7 +444,7 @@ class Game:
                 continue
 
             if self.ball.rect.colliderect(brick.rect):
-                brick.alive = False
+                destroyed = brick.take_damage()
 
                 # Determine bounce direction based on collision side
                 ball_center_x = self.ball.position.x
@@ -404,15 +462,15 @@ class Game:
                 else:
                     self.ball.bounce_vertical()
 
-                # Update score
+                # Update score: partial points for every hit
                 old_score = self.score
-                self.score += brick.points
+                self.score += brick.points_for_hit(destroyed)
                 if self.on_score:
                     self.on_score(self.score - old_score)
-                if self.on_brick_destroyed:
+                if destroyed and self.on_brick_destroyed:
                     self.on_brick_destroyed(brick)
 
-                # Only destroy one brick per frame
+                # Only hit one brick per frame
                 break
 
         # Check for victory
@@ -474,9 +532,10 @@ class Game:
         # Draw bricks
         for brick in self.bricks:
             if brick.alive:
-                pygame.draw.rect(self.screen, brick.color, brick.rect)
+                pygame.draw.rect(self.screen, brick.current_color, brick.rect)
                 # Draw brick border
                 pygame.draw.rect(self.screen, WHITE, brick.rect, 1)
+                self._draw_cracks(brick)
 
         # Draw HUD
         score_text = self.font.render(f"Score: {self.score}", True, WHITE)
@@ -489,6 +548,21 @@ class Game:
         high_score_text = self.font.render(f"High: {self.high_score}", True, GRAY)
         high_score_rect = high_score_text.get_rect(center=(SCREEN_WIDTH // 2, 20))
         self.screen.blit(high_score_text, high_score_rect)
+
+    def _draw_cracks(self, brick: Brick):
+        """Draw crack lines on a damaged brick: one crack per hit taken."""
+        damage = brick.max_health - brick.health
+        if damage <= 0:
+            return
+        r = brick.rect
+        cracks = [
+            [(r.left + r.width * 0.30, r.top), (r.left + r.width * 0.38, r.centery),
+             (r.left + r.width * 0.28, r.bottom)],
+            [(r.left + r.width * 0.70, r.top), (r.left + r.width * 0.62, r.centery),
+             (r.left + r.width * 0.74, r.bottom)],
+        ]
+        for points in cracks[:damage]:
+            pygame.draw.lines(self.screen, BLACK, False, points, 2)
 
     def _draw_paused_overlay(self):
         """Draw the pause overlay."""

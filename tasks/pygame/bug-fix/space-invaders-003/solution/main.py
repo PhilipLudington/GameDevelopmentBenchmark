@@ -384,20 +384,29 @@ class Shield:
                 block_y = self.y + row * SHIELD_BLOCK_SIZE
                 self.blocks.append(ShieldBlock(x=block_x, y=block_y))
 
-    def check_collision(self, rect: pygame.Rect) -> bool:
+    def check_collision(self, rect: pygame.Rect, moving_up: bool = True) -> bool:
         """Check and handle collision with a bullet.
+
+        Of the blocks the bullet overlaps, the one on the side the bullet came
+        from is destroyed: the lowest for a bullet moving up (a player bullet),
+        the highest for one moving down (an alien bullet).
 
         Args:
             rect: The bullet rectangle.
+            moving_up: True if the bullet travels up the screen.
 
         Returns:
             True if collision occurred.
         """
-        for block in self.blocks:
-            if block.alive and block.rect.colliderect(rect):
-                block.alive = False
-                return True
-        return False
+        hit = [b for b in self.blocks if b.alive and b.rect.colliderect(rect)]
+        if not hit:
+            return False
+        if moving_up:
+            target = max(hit, key=lambda b: b.y)
+        else:
+            target = min(hit, key=lambda b: b.y)
+        target.alive = False
+        return True
 
     @property
     def is_destroyed(self) -> bool:
@@ -586,7 +595,7 @@ class Game:
 
             # Check collision with shields
             for shield in self.shields:
-                if bullet in self.player_bullets and shield.check_collision(bullet.rect):
+                if bullet in self.player_bullets and shield.check_collision(bullet.rect, moving_up=True):
                     self.player_bullets.remove(bullet)
                     break
 
@@ -611,7 +620,7 @@ class Game:
 
             # Check collision with shields
             for shield in self.shields:
-                if shield.check_collision(bullet.rect):
+                if shield.check_collision(bullet.rect, moving_up=False):
                     if bullet in self.alien_bullets:
                         self.alien_bullets.remove(bullet)
                     break

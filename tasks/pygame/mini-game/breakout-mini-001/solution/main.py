@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Breakout - Classic brick-breaking arcade game.
+"""Breakout - Two-player cooperative brick-breaking game.
 
 A baseline implementation for the Game Development Benchmark.
 Features:
-- Paddle controlled by left/right arrow keys or A/D
+- Two paddles: player 1 at the bottom (Left/Right arrows), player 2 at the
+  top (A/D); the players share lives and score
+- Bricks in the middle of the screen, the ball bounces between both paddles
 - Ball physics with angle-based reflections
 - Multiple rows of colored bricks
 - Scoring system
@@ -35,7 +37,8 @@ FPS = 60
 PADDLE_WIDTH = 100
 PADDLE_HEIGHT = 15
 PADDLE_SPEED = 8
-PADDLE_Y = SCREEN_HEIGHT - 50
+PADDLE_Y = SCREEN_HEIGHT - 50   # player 1 (bottom)
+TOP_PADDLE_Y = 50               # player 2 (top)
 
 # Ball settings
 BALL_RADIUS = 8
@@ -48,7 +51,8 @@ BRICK_COLS = 10
 BRICK_WIDTH = 70
 BRICK_HEIGHT = 25
 BRICK_PADDING = 5
-BRICK_TOP_OFFSET = 80
+# Bricks sit in the middle of the screen, leaving room for both paddles
+BRICK_TOP_OFFSET = (SCREEN_HEIGHT - (BRICK_ROWS * (BRICK_HEIGHT + BRICK_PADDING) - BRICK_PADDING)) // 2
 BRICK_LEFT_OFFSET = (SCREEN_WIDTH - (BRICK_COLS * (BRICK_WIDTH + BRICK_PADDING) - BRICK_PADDING)) // 2
 
 # Game settings
@@ -64,6 +68,8 @@ ORANGE = (255, 165, 0)
 YELLOW = (255, 255, 0)
 GREEN = (0, 255, 0)
 BLUE = (0, 100, 255)
+P1_COLOR = (120, 200, 255)
+P2_COLOR = (255, 170, 120)
 
 # Brick colors by row (from top to bottom)
 BRICK_COLORS = [RED, ORANGE, YELLOW, GREEN, BLUE]
@@ -100,16 +106,22 @@ class Vector2:
 class Paddle:
     """Player-controlled paddle at the bottom of the screen."""
 
-    def __init__(self):
+    def __init__(self, y: int = PADDLE_Y):
+        """Create a paddle.
+
+        Args:
+            y: Top edge of the paddle (bottom paddle by default).
+        """
         self.width = PADDLE_WIDTH
         self.height = PADDLE_HEIGHT
         self.speed = PADDLE_SPEED
+        self.home_y = y
         self.reset()
 
     def reset(self):
         """Reset paddle to center position."""
         self.x = (SCREEN_WIDTH - self.width) // 2
-        self.y = PADDLE_Y
+        self.y = self.home_y
 
     def move_left(self):
         """Move paddle left, clamped to screen bounds."""
@@ -166,8 +178,14 @@ class Ball:
         """Reverse vertical direction."""
         self.velocity.y = -self.velocity.y
 
-    def bounce_off_paddle(self, paddle: Paddle):
-        """Bounce off paddle with angle based on hit position."""
+    def bounce_off_paddle(self, paddle: Paddle, direction: int = -1):
+        """Bounce off paddle with angle based on hit position.
+
+        Args:
+            paddle: The paddle that was hit.
+            direction: -1 sends the ball up (bottom paddle), 1 sends it down
+                (top paddle).
+        """
         # Calculate relative hit position (-1 to 1)
         relative_x = (self.position.x - paddle.center_x) / (paddle.width / 2)
         relative_x = max(-1, min(1, relative_x))  # Clamp to [-1, 1]
@@ -178,9 +196,9 @@ class Ball:
         max_angle = math.pi / 3  # 60 degrees max
         angle = relative_x * max_angle
 
-        # Set new velocity (always going up after paddle hit)
+        # Set new velocity (away from the paddle that was hit)
         self.velocity.x = self.speed * math.sin(angle)
-        self.velocity.y = -self.speed * math.cos(angle)
+        self.velocity.y = direction * self.speed * math.cos(angle)
 
 
 @dataclass
@@ -234,12 +252,15 @@ class Game:
         self.font = pygame.font.Font(None, 36)
         self.large_font = pygame.font.Font(None, 72)
 
-        # Game objects
-        self.paddle = Paddle()
+        # Game objects: player 1 at the bottom, player 2 at the top
+        self.paddle1 = Paddle(PADDLE_Y)
+        self.paddle2 = Paddle(TOP_PADDLE_Y)
+        self.paddles = [self.paddle1, self.paddle2]
+        self.paddle = self.paddle1  # player 1's paddle, for single-paddle callers
         self.ball = Ball()
         self.bricks: list[Brick] = []
 
-        # Game state
+        # Game state (lives and score are shared by both players)
         self.state = GameState.MENU
         self.score = 0
         self.high_score = 0
@@ -265,7 +286,8 @@ class Game:
 
     def reset_game(self):
         """Reset game to initial state for a new game."""
-        self.paddle.reset()
+        for paddle in self.paddles:
+            paddle.reset()
         self.ball.reset()
         self._create_bricks()
         self.score = 0
@@ -274,7 +296,8 @@ class Game:
     def reset_ball(self):
         """Reset ball position after losing a life."""
         self.ball.reset()
-        self.paddle.reset()
+        for paddle in self.paddles:
+            paddle.reset()
 
     def set_state(self, new_state: GameState):
         """Transition to a new game state.
@@ -337,10 +360,18 @@ class Game:
             return
 
         keys = pygame.key.get_pressed()
-        if keys[pygame.K_LEFT] or keys[pygame.K_a]:
-            self.paddle.move_left()
-        if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
-            self.paddle.move_right()
+
+        # Player 1 (bottom paddle)
+        if keys[pygame.K_LEFT]:
+            self.paddle1.move_left()
+        if keys[pygame.K_RIGHT]:
+            self.paddle1.move_right()
+
+        # Player 2 (top paddle)
+        if keys[pygame.K_a]:
+            self.paddle2.move_left()
+        if keys[pygame.K_d]:
+            self.paddle2.move_right()
 
     def update(self):
         """Update game logic for one frame."""
@@ -349,7 +380,7 @@ class Game:
 
         self.ball.update()
 
-        # Wall collisions
+        # Side wall collisions
         if self.ball.position.x - self.ball.radius <= 0:
             self.ball.position.x = self.ball.radius
             self.ball.bounce_horizontal()
@@ -357,12 +388,9 @@ class Game:
             self.ball.position.x = SCREEN_WIDTH - self.ball.radius
             self.ball.bounce_horizontal()
 
-        if self.ball.position.y - self.ball.radius <= 0:
-            self.ball.position.y = self.ball.radius
-            self.ball.bounce_vertical()
-
-        # Ball fell below paddle
-        if self.ball.position.y + self.ball.radius >= SCREEN_HEIGHT:
+        # Ball got past either paddle: the shared life is lost
+        if (self.ball.position.y + self.ball.radius >= SCREEN_HEIGHT
+                or self.ball.position.y - self.ball.radius <= 0):
             self.lives -= 1
             if self.on_life_lost:
                 self.on_life_lost(self.lives)
@@ -373,12 +401,15 @@ class Game:
                 self.reset_ball()
             return
 
-        # Paddle collision
-        if self.ball.rect.colliderect(self.paddle.rect):
-            # Only bounce if ball is moving downward
-            if self.ball.velocity.y > 0:
-                self.ball.position.y = self.paddle.y - self.ball.radius
-                self.ball.bounce_off_paddle(self.paddle)
+        # Bottom paddle (player 1): bounce only if the ball is moving down
+        if self.ball.rect.colliderect(self.paddle1.rect) and self.ball.velocity.y > 0:
+            self.ball.position.y = self.paddle1.y - self.ball.radius
+            self.ball.bounce_off_paddle(self.paddle1, direction=-1)
+
+        # Top paddle (player 2): bounce only if the ball is moving up
+        if self.ball.rect.colliderect(self.paddle2.rect) and self.ball.velocity.y < 0:
+            self.ball.position.y = self.paddle2.y + self.paddle2.height + self.ball.radius
+            self.ball.bounce_off_paddle(self.paddle2, direction=1)
 
         # Brick collisions
         for brick in self.bricks:
@@ -441,27 +472,30 @@ class Game:
 
     def _draw_menu(self):
         """Draw the main menu screen."""
-        title = self.large_font.render("BREAKOUT", True, WHITE)
-        title_rect = title.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 3))
+        title = self.large_font.render("CO-OP BREAKOUT", True, WHITE)
+        title_rect = title.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 4))
         self.screen.blit(title, title_rect)
 
         instructions = [
             "Press SPACE or ENTER to start",
-            "Arrow keys or A/D to move paddle",
+            "Player 1 (bottom): Left/Right arrows",
+            "Player 2 (top): A/D",
+            "Shared lives and score - keep the ball in play!",
             "P or ESC to pause",
-            "",
             f"High Score: {self.high_score}"
         ]
 
         for i, text in enumerate(instructions):
-            line = self.font.render(text, True, GRAY if i == 3 else WHITE)
-            line_rect = line.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + i * 40))
+            color = P1_COLOR if i == 1 else P2_COLOR if i == 2 else WHITE
+            line = self.font.render(text, True, color)
+            line_rect = line.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT * 2 // 5 + i * 40))
             self.screen.blit(line, line_rect)
 
     def _draw_game(self):
         """Draw the main game elements."""
-        # Draw paddle
-        pygame.draw.rect(self.screen, WHITE, self.paddle.rect)
+        # Draw paddles: player 1 bottom, player 2 top
+        pygame.draw.rect(self.screen, P1_COLOR, self.paddle1.rect)
+        pygame.draw.rect(self.screen, P2_COLOR, self.paddle2.rect)
 
         # Draw ball
         pygame.draw.circle(
@@ -478,16 +512,17 @@ class Game:
                 # Draw brick border
                 pygame.draw.rect(self.screen, WHITE, brick.rect, 1)
 
-        # Draw HUD
-        score_text = self.font.render(f"Score: {self.score}", True, WHITE)
-        self.screen.blit(score_text, (10, 10))
+        # Draw HUD (on the middle band between the paddles and the bricks)
+        hud_y = TOP_PADDLE_Y + PADDLE_HEIGHT + 15
+        score_text = self.font.render(f"Team Score: {self.score}", True, WHITE)
+        self.screen.blit(score_text, (10, hud_y))
 
         lives_text = self.font.render(f"Lives: {self.lives}", True, WHITE)
-        lives_rect = lives_text.get_rect(topright=(SCREEN_WIDTH - 10, 10))
+        lives_rect = lives_text.get_rect(topright=(SCREEN_WIDTH - 10, hud_y))
         self.screen.blit(lives_text, lives_rect)
 
         high_score_text = self.font.render(f"High: {self.high_score}", True, GRAY)
-        high_score_rect = high_score_text.get_rect(center=(SCREEN_WIDTH // 2, 20))
+        high_score_rect = high_score_text.get_rect(midtop=(SCREEN_WIDTH // 2, hud_y))
         self.screen.blit(high_score_text, high_score_rect)
 
     def _draw_paused_overlay(self):
@@ -563,7 +598,9 @@ class Game:
             "score": self.score,
             "lives": self.lives,
             "ball_position": (self.ball.position.x, self.ball.position.y),
-            "paddle_position": self.paddle.x,
+            "paddle_position": self.paddle1.x,
+            "paddle1_position": self.paddle1.x,
+            "paddle2_position": self.paddle2.x,
             "bricks_remaining": sum(1 for b in self.bricks if b.alive),
             "frame_count": self.frame_count,
             "running": self.running,

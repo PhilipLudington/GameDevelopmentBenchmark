@@ -11,7 +11,7 @@ import random
 import sys
 from enum import Enum, auto
 from dataclasses import dataclass
-from typing import Callable, List, Tuple, Optional
+from typing import Callable, Dict, List, Tuple, Optional
 
 # Set up headless mode if requested before importing pygame
 if "--headless" in sys.argv or os.environ.get("SDL_VIDEODRIVER") == "dummy":
@@ -104,9 +104,40 @@ class Snake:
         self.next_direction = Direction.RIGHT
         self.grow_pending = 0
 
+        # Set of occupied cells (as tuples) mirroring self.body, for O(1) lookup,
+        # and how many segments sit on each cell (the head can share a cell with
+        # a tail segment on the frame the snake runs into itself).
+        self.body_set: set = set()
+        self._cell_counts: Dict[Tuple[int, int], int] = {}
+
         # Initialize snake body
         for i in range(INITIAL_SNAKE_LENGTH):
             self.body.append(Position(start_pos.x - i, start_pos.y))
+        self.rebuild_body_set()
+
+    def rebuild_body_set(self) -> None:
+        """Recompute body_set from the body list (after replacing the body)."""
+        self._cell_counts = {}
+        for segment in self.body:
+            cell = segment.to_tuple()
+            self._cell_counts[cell] = self._cell_counts.get(cell, 0) + 1
+        self.body_set = set(self._cell_counts)
+
+    def _occupy(self, position: Position) -> None:
+        """Record a segment added at position."""
+        cell = position.to_tuple()
+        self._cell_counts[cell] = self._cell_counts.get(cell, 0) + 1
+        self.body_set.add(cell)
+
+    def _vacate(self, position: Position) -> None:
+        """Record a segment removed from position."""
+        cell = position.to_tuple()
+        remaining = self._cell_counts.get(cell, 0) - 1
+        if remaining > 0:
+            self._cell_counts[cell] = remaining
+        else:
+            self._cell_counts.pop(cell, None)
+            self.body_set.discard(cell)
 
     @property
     def head(self) -> Position:
@@ -140,12 +171,13 @@ class Snake:
 
         # Insert new head at the front
         self.body.insert(0, new_head)
+        self._occupy(new_head)
 
         # Remove tail unless growing
         if self.grow_pending > 0:
             self.grow_pending -= 1
         else:
-            self.body.pop()
+            self._vacate(self.body.pop())
 
     def grow(self, amount: int = 1) -> None:
         """Schedule the snake to grow.
@@ -175,7 +207,8 @@ class Snake:
         Returns:
             True if collision detected
         """
-        return self.head in self.tail
+        # The head is in the tail exactly when its cell holds more than one segment
+        return self._cell_counts.get(self.head.to_tuple(), 0) > 1
 
     def check_collision(self, position: Position) -> bool:
         """Check if a position collides with any part of the snake.
@@ -186,7 +219,7 @@ class Snake:
         Returns:
             True if collision detected
         """
-        return position in self.body
+        return position.to_tuple() in self.body_set
 
     def reset(self, start_pos: Position) -> None:
         """Reset the snake to its initial state.
@@ -201,6 +234,7 @@ class Snake:
 
         for i in range(INITIAL_SNAKE_LENGTH):
             self.body.append(Position(start_pos.x - i, start_pos.y))
+        self.rebuild_body_set()
 
     def draw(self, surface: pygame.Surface) -> None:
         """Draw the snake.

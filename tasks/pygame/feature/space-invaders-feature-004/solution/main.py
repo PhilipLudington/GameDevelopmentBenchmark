@@ -59,6 +59,14 @@ ALIEN_MOVE_SPEED = 1
 ALIEN_DROP_DISTANCE = 20
 ALIEN_SHOOT_CHANCE = 0.002  # Per alien per frame
 
+# Dive attack settings
+DIVE_BASE_CHANCE = 0.004  # Chance per frame a dive starts with a full fleet
+DIVE_CHANCE_SCALE = 4.0  # The chance grows to (1 + this) times as the fleet dies
+MAX_DIVERS = 3  # Most aliens diving at once
+DIVE_DURATION = 120  # Frames a dive takes from formation to off the bottom
+DIVE_SHOOT_CHANCE = 0.03  # Per diving alien per frame (15x formation)
+DIVE_RETURN_SPEED = 4  # Pixels per frame flying back into formation
+
 # Shield settings
 SHIELD_COUNT = 4
 SHIELD_WIDTH = 70
@@ -187,6 +195,25 @@ class Bullet:
         pygame.draw.rect(surface, color, self.rect)
 
 
+def bezier_point(t: float, points: List[tuple]) -> tuple:
+    """Point at parameter t (0-1) on the Bezier curve with these control points."""
+    n = len(points) - 1
+    result = [0.0, 0.0]
+    for i, p in enumerate(points):
+        coef = math.comb(n, i) * (1 - t) ** (n - i) * t ** i
+        result[0] += coef * p[0]
+        result[1] += coef * p[1]
+    return tuple(result)
+
+
+def calculate_dive_path(start_pos: tuple, target_x: float, screen_height: int) -> List[tuple]:
+    """Control points of a cubic Bezier dive from start_pos to below the screen."""
+    control1 = (start_pos[0] + random.randint(-100, 100), start_pos[1] + 100)
+    control2 = (target_x + random.randint(-50, 50), screen_height - 100)
+    end = (target_x, screen_height + 50)  # Off screen
+    return [start_pos, control1, control2, end]
+
+
 @dataclass
 class Alien:
     """An alien invader."""
@@ -195,6 +222,75 @@ class Alien:
     x: float
     y: float
     alive: bool = True
+    diving: bool = False
+    dive_path: Optional[List[tuple]] = None  # Bezier curve control points
+    dive_progress: float = 0.0  # 0.0 to 1.0 along dive_path
+    formation_pos: Optional[tuple] = None  # Where to return to (tracks the fleet)
+    returning: bool = False  # Flying back into formation after a dive
+
+    def start_dive(self, target_x: Optional[float] = None) -> bool:
+        """Break from formation and dive at target_x (a random x if None).
+
+        Returns:
+            True if the dive started; dead or already diving aliens cannot.
+        """
+        if not self.alive or self.diving:
+            return False
+        if target_x is None:
+            target_x = random.uniform(ALIEN_WIDTH, SCREEN_WIDTH - ALIEN_WIDTH)
+        self.formation_pos = (self.x, self.y)
+        self.dive_path = calculate_dive_path(
+            (self.x, self.y), target_x - ALIEN_WIDTH / 2, SCREEN_HEIGHT)
+        self.dive_progress = 0.0
+        self.diving = True
+        self.returning = False
+        return True
+
+    def update_dive(self):
+        """Advance along the dive path, then fly back into formation.
+
+        After leaving the bottom of the screen the alien reappears above the
+        top and flies to its formation position, which kept moving with the
+        fleet; once there it rejoins the formation.
+        """
+        if not self.diving:
+            return
+        if not self.returning:
+            self.dive_progress = min(1.0, self.dive_progress + 1.0 / DIVE_DURATION)
+            self.x, self.y = bezier_point(self.dive_progress, self.dive_path)
+            if self.dive_progress >= 1.0:
+                self.returning = True
+                self.x = self.formation_pos[0]
+                self.y = -ALIEN_HEIGHT
+            return
+
+        fx, fy = self.formation_pos
+        dx, dy = fx - self.x, fy - self.y
+        distance = math.hypot(dx, dy)
+        if distance <= DIVE_RETURN_SPEED:
+            self.x, self.y = fx, fy
+            self.end_dive()
+        else:
+            self.x += dx / distance * DIVE_RETURN_SPEED
+            self.y += dy / distance * DIVE_RETURN_SPEED
+
+    def end_dive(self):
+        """Rejoin the formation."""
+        self.diving = False
+        self.returning = False
+        self.dive_path = None
+        self.dive_progress = 0.0
+        self.formation_pos = None
+
+    @property
+    def formation_x(self) -> float:
+        """X of this alien's slot in the formation."""
+        return self.formation_pos[0] if self.diving else self.x
+
+    @property
+    def formation_y(self) -> float:
+        """Y of this alien's slot in the formation."""
+        return self.formation_pos[1] if self.diving else self.y
 
     @property
     def color(self) -> tuple:
@@ -272,18 +368,18 @@ class AlienFleet:
         for alien in self.aliens:
             if not alien.alive:
                 continue
-            if self.direction > 0 and alien.x + ALIEN_WIDTH >= SCREEN_WIDTH - 10:
+            if self.direction > 0 and alien.formation_x + ALIEN_WIDTH >= SCREEN_WIDTH - 10:
                 hit_edge = True
                 break
-            if self.direction < 0 and alien.x <= 10:
+            if self.direction < 0 and alien.formation_x <= 10:
                 hit_edge = True
                 break
 
-        # Move aliens
+        # Move aliens (a diving alien's formation slot moves instead of it)
         if hit_edge:
             # Move down and reverse direction
             for alien in self.aliens:
-                alien.y += ALIEN_DROP_DISTANCE
+                self._shift(alien, 0, ALIEN_DROP_DISTANCE)
             self.direction *= -1
             # Speed up as aliens are destroyed
             alive_count = sum(1 for a in self.aliens if a.alive)
@@ -291,20 +387,82 @@ class AlienFleet:
         else:
             # Move sideways
             for alien in self.aliens:
-                alien.x += ALIEN_MOVE_SPEED * self.direction
+                self._shift(alien, ALIEN_MOVE_SPEED * self.direction, 0)
 
-        # Check if any alien reached the bottom
+        # Check if the formation reached the bottom (divers swoop past it)
         for alien in self.aliens:
-            if alien.alive and alien.y + ALIEN_HEIGHT >= PLAYER_Y:
+            if alien.alive and alien.formation_y + ALIEN_HEIGHT >= PLAYER_Y:
                 return True
 
         return False
 
+    @staticmethod
+    def _shift(alien: Alien, dx: float, dy: float):
+        """Move an alien's formation slot by (dx, dy)."""
+        if alien.diving:
+            fx, fy = alien.formation_pos
+            alien.formation_pos = (fx + dx, fy + dy)
+        else:
+            alien.x += dx
+            alien.y += dy
+
+    @property
+    def diving_count(self) -> int:
+        """Living aliens currently out of formation."""
+        return sum(1 for a in self.aliens if a.alive and a.diving)
+
+    def dive_chance(self) -> float:
+        """Per-frame chance a new dive starts; it rises as aliens die."""
+        total = ALIEN_ROWS * ALIEN_COLS
+        lost_fraction = (total - self.alive_count) / total
+        return DIVE_BASE_CHANCE * (1 + DIVE_CHANCE_SCALE * lost_fraction)
+
+    def try_start_dive(self, target_x: float) -> Optional[Alien]:
+        """Maybe send a bottom-row alien on a dive at target_x.
+
+        Only the bottom-most formation alien of each column may dive, and no
+        more than MAX_DIVERS aliens dive at once.
+
+        Returns:
+            The alien that started diving, or None.
+        """
+        if self.diving_count >= MAX_DIVERS:
+            return None
+        if random.random() >= self.dive_chance():
+            return None
+        candidates = self.get_shooters()
+        if not candidates:
+            return None
+        alien = random.choice(candidates)
+        alien.start_dive(target_x)
+        return alien
+
+    def update_dives(self):
+        """Move every diving alien along its path."""
+        for alien in self.aliens:
+            if alien.alive and alien.diving:
+                alien.update_dive()
+
+    def try_dive_shoot(self) -> List[Bullet]:
+        """Diving aliens that are on screen fire far more often than the formation."""
+        bullets = []
+        for alien in self.aliens:
+            if not (alien.alive and alien.diving and not alien.returning):
+                continue
+            if 0 <= alien.y < PLAYER_Y and random.random() < DIVE_SHOOT_CHANCE:
+                bullets.append(Bullet(
+                    x=alien.x + ALIEN_WIDTH // 2 - BULLET_WIDTH // 2,
+                    y=alien.y + ALIEN_HEIGHT,
+                    speed=ALIEN_BULLET_SPEED,
+                    is_player_bullet=False
+                ))
+        return bullets
+
     def get_shooters(self) -> List[Alien]:
-        """Get aliens that can shoot (bottom-most in each column)."""
+        """Get formation aliens that can shoot (bottom-most in each column)."""
         shooters = []
         for col in range(ALIEN_COLS):
-            column_aliens = [a for a in self.aliens if a.col == col and a.alive]
+            column_aliens = [a for a in self.aliens if a.col == col and a.alive and not a.diving]
             if column_aliens:
                 bottom_alien = max(column_aliens, key=lambda a: a.y)
                 shooters.append(bottom_alien)
@@ -600,12 +758,7 @@ class Game:
             # Check collision with player
             if bullet.rect.colliderect(self.player.rect):
                 self.alien_bullets.remove(bullet)
-                self.lives -= 1
-                if self.on_life_lost:
-                    self.on_life_lost(self.lives)
-
-                if self.lives <= 0:
-                    self.set_state(GameState.GAME_OVER)
+                if self._lose_life():
                     return
                 continue
 
@@ -622,14 +775,42 @@ class Game:
             self.set_state(GameState.GAME_OVER)
             return
 
+        # Dive attacks: start new dives, move divers, ram the player
+        self.fleet.try_start_dive(self.player.center_x)
+        self.fleet.update_dives()
+        player_rect = self.player.rect
+        for alien in self.fleet.aliens:
+            if alien.alive and alien.diving and alien.rect.colliderect(player_rect):
+                # A diver that rams the player is destroyed and costs a life
+                alien.alive = False
+                if self.on_alien_destroyed:
+                    self.on_alien_destroyed(alien)
+                if self._lose_life():
+                    return
+
         # Aliens try to shoot
         new_bullet = self.fleet.try_shoot()
         if new_bullet:
             self.alien_bullets.append(new_bullet)
+        self.alien_bullets.extend(self.fleet.try_dive_shoot())
 
         # Check for victory
         if self.fleet.all_dead:
             self.set_state(GameState.VICTORY)
+
+    def _lose_life(self) -> bool:
+        """Take a life from the player.
+
+        Returns:
+            True if that was the last life and the game is over.
+        """
+        self.lives -= 1
+        if self.on_life_lost:
+            self.on_life_lost(self.lives)
+        if self.lives <= 0:
+            self.set_state(GameState.GAME_OVER)
+            return True
+        return False
 
     def draw(self):
         """Render the current game state."""

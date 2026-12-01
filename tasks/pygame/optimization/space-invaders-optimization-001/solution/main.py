@@ -21,7 +21,7 @@ import random
 import sys
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import Callable, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 # Set up headless mode BEFORE importing pygame
 if "--headless" in sys.argv or os.environ.get("SDL_VIDEODRIVER") == "dummy":
@@ -65,6 +65,9 @@ SHIELD_WIDTH = 70
 SHIELD_HEIGHT = 50
 SHIELD_Y = SCREEN_HEIGHT - 150
 SHIELD_BLOCK_SIZE = 5
+
+# Collision grid settings
+GRID_CELL_SIZE = 50  # Pixels per spatial hash cell (a little over one alien)
 
 # Game settings
 INITIAL_LIVES = 3
@@ -411,6 +414,60 @@ class Shield:
                 pygame.draw.rect(surface, GREEN, block.rect)
 
 
+class SpatialHashGrid:
+    """Buckets objects by the screen cells they overlap.
+
+    A query returns only the objects sharing a cell with the queried
+    rectangle, so a bullet is tested against the few aliens and shield blocks
+    near it instead of all of them. Objects come back in the order they were
+    inserted, which keeps collision resolution identical to a full scan of the
+    same objects in that order.
+    """
+
+    def __init__(self, cell_size: int = GRID_CELL_SIZE):
+        self.cell_size = cell_size
+        self.cells: Dict[Tuple[int, int], List[Tuple[int, object]]] = {}
+        self._count = 0
+
+    def clear(self):
+        """Clear all cells for new frame."""
+        self.cells.clear()
+        self._count = 0
+
+    def _get_cell_coords(self, x: float, y: float) -> Tuple[int, int]:
+        """Convert position to cell coordinates."""
+        return (int(x // self.cell_size), int(y // self.cell_size))
+
+    def _cells_for(self, rect: pygame.Rect):
+        """Yield the coordinates of every cell the rectangle overlaps."""
+        x0, y0 = self._get_cell_coords(rect.left, rect.top)
+        # right/bottom are exclusive edges, so the last covered pixel is -1
+        x1, y1 = self._get_cell_coords(rect.right - 1, rect.bottom - 1)
+        for cx in range(x0, max(x0, x1) + 1):
+            for cy in range(y0, max(y0, y1) + 1):
+                yield (cx, cy)
+
+    def insert(self, obj, rect: pygame.Rect):
+        """Insert object into all cells it overlaps."""
+        entry = (self._count, obj)
+        self._count += 1
+        for key in self._cells_for(rect):
+            self.cells.setdefault(key, []).append(entry)
+
+    def get_nearby(self, rect: pygame.Rect) -> List:
+        """Get all objects in cells that rect overlaps, in insertion order.
+
+        An object spanning several of those cells is returned once.
+        """
+        found: Dict[int, object] = {}
+        for key in self._cells_for(rect):
+            for order, obj in self.cells.get(key, ()):
+                found[order] = obj
+        return [found[order] for order in sorted(found)]
+
+    query = get_nearby
+
+
 class Game:
     """Main game class managing all game logic and rendering."""
 
@@ -437,6 +494,8 @@ class Game:
         self.shields: List[Shield] = []
         self.player_bullets: List[Bullet] = []
         self.alien_bullets: List[Bullet] = []
+        self.spatial_grid = SpatialHashGrid(GRID_CELL_SIZE)
+        self.collision_checks_this_frame = 0  # colliderect calls in the last update
 
         # Game state
         self.state = GameState.MENU
@@ -463,6 +522,46 @@ class Game:
         for i in range(SHIELD_COUNT):
             x = spacing * (i + 1) - SHIELD_WIDTH // 2
             self.shields.append(Shield(x, SHIELD_Y))
+
+    def _rebuild_spatial_grid(self):
+        """Refill the grid with the living aliens, then the living shield blocks.
+
+        Aliens go in fleet order and blocks in shield-then-block order, the
+        orders the full scans used, so the same alien or block is hit.
+        """
+        grid = self.spatial_grid
+        grid.clear()
+        for alien in self.fleet.aliens:
+            if alien.alive:
+                grid.insert(alien, alien.rect)
+        for shield in self.shields:
+            for block in shield.blocks:
+                if block.alive:
+                    grid.insert(block, block.rect)
+
+    def _collides(self, a: pygame.Rect, b: pygame.Rect) -> bool:
+        """colliderect, counted in collision_checks_this_frame."""
+        self.collision_checks_this_frame += 1
+        return a.colliderect(b)
+
+    def _hit_alien(self, rect: pygame.Rect) -> Optional[Alien]:
+        """The first living alien the rectangle overlaps, or None."""
+        for obj in self.spatial_grid.get_nearby(rect):
+            if isinstance(obj, Alien) and obj.alive and self._collides(rect, obj.rect):
+                return obj
+        return None
+
+    def _hit_shield(self, rect: pygame.Rect) -> bool:
+        """Destroy the first living shield block the rectangle overlaps.
+
+        Returns:
+            True if a block was hit.
+        """
+        for obj in self.spatial_grid.get_nearby(rect):
+            if isinstance(obj, ShieldBlock) and obj.alive and self._collides(rect, obj.rect):
+                obj.alive = False
+                return True
+        return False
 
     def reset_game(self):
         """Reset game to initial state."""
@@ -562,6 +661,10 @@ class Game:
         if self.shoot_cooldown > 0:
             self.shoot_cooldown -= 1
 
+        # Bucket aliens and shield blocks for this frame's collision checks
+        self.collision_checks_this_frame = 0
+        self._rebuild_spatial_grid()
+
         # Update player bullets
         for bullet in self.player_bullets[:]:
             bullet.update()
@@ -569,26 +672,22 @@ class Game:
                 self.player_bullets.remove(bullet)
                 continue
 
-            # Check collision with aliens
-            for alien in self.fleet.aliens:
-                if alien.alive and bullet.rect.colliderect(alien.rect):
-                    alien.alive = False
-                    if bullet in self.player_bullets:
-                        self.player_bullets.remove(bullet)
-
-                    old_score = self.score
-                    self.score += alien.points
-                    if self.on_score:
-                        self.on_score(alien.points)
-                    if self.on_alien_destroyed:
-                        self.on_alien_destroyed(alien)
-                    break
-
-            # Check collision with shields
-            for shield in self.shields:
-                if bullet in self.player_bullets and shield.check_collision(bullet.rect):
+            # Check collision with nearby aliens
+            alien = self._hit_alien(bullet.rect)
+            if alien is not None:
+                alien.alive = False
+                if bullet in self.player_bullets:
                     self.player_bullets.remove(bullet)
-                    break
+
+                self.score += alien.points
+                if self.on_score:
+                    self.on_score(alien.points)
+                if self.on_alien_destroyed:
+                    self.on_alien_destroyed(alien)
+
+            # Check collision with nearby shield blocks
+            if bullet in self.player_bullets and self._hit_shield(bullet.rect):
+                self.player_bullets.remove(bullet)
 
         # Update alien bullets
         for bullet in self.alien_bullets[:]:
@@ -598,7 +697,7 @@ class Game:
                 continue
 
             # Check collision with player
-            if bullet.rect.colliderect(self.player.rect):
+            if self._collides(bullet.rect, self.player.rect):
                 self.alien_bullets.remove(bullet)
                 self.lives -= 1
                 if self.on_life_lost:
@@ -609,12 +708,10 @@ class Game:
                     return
                 continue
 
-            # Check collision with shields
-            for shield in self.shields:
-                if shield.check_collision(bullet.rect):
-                    if bullet in self.alien_bullets:
-                        self.alien_bullets.remove(bullet)
-                    break
+            # Check collision with nearby shield blocks
+            if self._hit_shield(bullet.rect):
+                if bullet in self.alien_bullets:
+                    self.alien_bullets.remove(bullet)
 
         # Update alien fleet
         reached_bottom = self.fleet.update()

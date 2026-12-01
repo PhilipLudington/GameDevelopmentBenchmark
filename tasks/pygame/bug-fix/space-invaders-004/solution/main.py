@@ -310,14 +310,23 @@ class AlienFleet:
                 shooters.append(bottom_alien)
         return shooters
 
-    def try_shoot(self) -> Optional[Bullet]:
+    def try_shoot(self, shooters: Optional[List[Alien]] = None) -> Optional[Bullet]:
         """Attempt to have an alien shoot.
+
+        Args:
+            shooters: The shooters chosen at the start of the frame. Aliens
+                destroyed since then are skipped, and an alien that only became
+                a column's bottom-most alien this frame cannot fire until the
+                next frame. When omitted, the current shooters are used.
 
         Returns:
             A new bullet if an alien shoots, None otherwise.
         """
-        shooters = self.get_shooters()
+        if shooters is None:
+            shooters = self.get_shooters()
         for alien in shooters:
+            if not alien.alive:
+                continue
             if random.random() < ALIEN_SHOOT_CHANCE:
                 return Bullet(
                     x=alien.x + ALIEN_WIDTH // 2 - BULLET_WIDTH // 2,
@@ -558,6 +567,11 @@ class Game:
         if self.state != GameState.PLAYING:
             return
 
+        # Choose this frame's shooters before any collision can change the
+        # fleet, so an alien destroyed this frame (or the alien its death
+        # uncovers) cannot fire in the same frame.
+        shooters = self.fleet.get_shooters()
+
         # Update shoot cooldown
         if self.shoot_cooldown > 0:
             self.shoot_cooldown -= 1
@@ -623,7 +637,7 @@ class Game:
             return
 
         # Aliens try to shoot
-        new_bullet = self.fleet.try_shoot()
+        new_bullet = self.fleet.try_shoot(shooters)
         if new_bullet:
             self.alien_bullets.append(new_bullet)
 

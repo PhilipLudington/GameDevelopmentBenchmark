@@ -9,11 +9,13 @@ Features:
 - Scoring system
 - Lives system
 - Game states (menu, playing, paused, game over, victory)
+- Paddle width power-up that drops from destroyed bricks
 - Headless mode support for automated testing
 """
 
 import argparse
 import os
+import random
 import sys
 from dataclasses import dataclass
 from enum import Enum
@@ -55,6 +57,15 @@ BRICK_LEFT_OFFSET = (SCREEN_WIDTH - (BRICK_COLS * (BRICK_WIDTH + BRICK_PADDING) 
 INITIAL_LIVES = 3
 POINTS_PER_BRICK = 10
 
+# Power-up settings
+POWERUP_DROP_CHANCE = 0.15
+POWERUP_WIDTH = 30
+POWERUP_HEIGHT = 14
+POWERUP_SPEED = 3
+POWERUP_WIDE_PADDLE = "wide_paddle"
+WIDE_PADDLE_FACTOR = 1.5          # paddle grows by 50%
+WIDE_PADDLE_DURATION = 10 * FPS   # 10 seconds, in frames
+
 # Colors
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
@@ -64,6 +75,10 @@ ORANGE = (255, 165, 0)
 YELLOW = (255, 255, 0)
 GREEN = (0, 255, 0)
 BLUE = (0, 100, 255)
+DARK_GRAY = (60, 60, 60)
+
+# Power-up colors by type
+POWERUP_COLORS = {POWERUP_WIDE_PADDLE: GREEN}
 
 # Brick colors by row (from top to bottom)
 BRICK_COLORS = [RED, ORANGE, YELLOW, GREEN, BLUE]
@@ -101,10 +116,30 @@ class Paddle:
     """Player-controlled paddle at the bottom of the screen."""
 
     def __init__(self):
-        self.width = PADDLE_WIDTH
+        self.base_width = PADDLE_WIDTH
+        self.width = self.base_width
         self.height = PADDLE_HEIGHT
         self.speed = PADDLE_SPEED
         self.reset()
+
+    def set_width(self, width: float):
+        """Change the paddle width, keeping its center and staying on screen.
+
+        Args:
+            width: New width in pixels.
+        """
+        center = self.center_x
+        self.width = max(1, min(SCREEN_WIDTH, int(round(width))))
+        self.x = center - self.width / 2
+        self._clamp()
+
+    def reset_width(self):
+        """Restore the paddle to its normal width."""
+        self.set_width(self.base_width)
+
+    def _clamp(self):
+        """Keep the paddle inside the screen."""
+        self.x = max(0, min(SCREEN_WIDTH - self.width, self.x))
 
     def reset(self):
         """Reset paddle to center position."""
@@ -183,6 +218,48 @@ class Ball:
         self.velocity.y = -self.speed * math.cos(angle)
 
 
+class PowerUp:
+    """A power-up that falls from a destroyed brick toward the paddle."""
+
+    def __init__(self, x: float, y: float, kind: str = POWERUP_WIDE_PADDLE):
+        """Create a power-up centered on (x, y).
+
+        Args:
+            x: Center x of the spawn point.
+            y: Center y of the spawn point.
+            kind: Power-up type.
+        """
+        self.position = Vector2(x, y)
+        self.velocity = Vector2(0, POWERUP_SPEED)
+        self.type = kind
+        self.width = POWERUP_WIDTH
+        self.height = POWERUP_HEIGHT
+
+    @property
+    def color(self) -> tuple:
+        """Color used to draw this power-up (green for paddle width)."""
+        return POWERUP_COLORS.get(self.type, WHITE)
+
+    def update(self):
+        """Move the power-up down the screen."""
+        self.position = self.position + self.velocity
+
+    @property
+    def rect(self) -> pygame.Rect:
+        """Get power-up rectangle for collision detection."""
+        return pygame.Rect(
+            self.position.x - self.width / 2,
+            self.position.y - self.height / 2,
+            self.width,
+            self.height,
+        )
+
+    @property
+    def off_screen(self) -> bool:
+        """True once the power-up has fallen past the bottom of the screen."""
+        return self.position.y - self.height / 2 > SCREEN_HEIGHT
+
+
 @dataclass
 class Brick:
     """A single brick that can be destroyed."""
@@ -238,6 +315,9 @@ class Game:
         self.paddle = Paddle()
         self.ball = Ball()
         self.bricks: list[Brick] = []
+        self.powerups: list[PowerUp] = []
+        # Active power-up timers: power-up type -> frames remaining
+        self.active_powerups: dict[str, int] = {}
 
         # Game state
         self.state = GameState.MENU
@@ -252,6 +332,7 @@ class Game:
         self.on_state_change: Optional[Callable[[GameState, GameState], None]] = None
         self.on_brick_destroyed: Optional[Callable[[Brick], None]] = None
         self.on_life_lost: Optional[Callable[[int], None]] = None
+        self.on_powerup_collected: Optional[Callable[[PowerUp], None]] = None
 
         self._create_bricks()
 
@@ -265,6 +346,9 @@ class Game:
 
     def reset_game(self):
         """Reset game to initial state for a new game."""
+        self.powerups = []
+        self.active_powerups = {}
+        self.paddle.reset_width()
         self.paddle.reset()
         self.ball.reset()
         self._create_bricks()
@@ -275,6 +359,54 @@ class Game:
         """Reset ball position after losing a life."""
         self.ball.reset()
         self.paddle.reset()
+
+    @property
+    def wide_paddle_time_left(self) -> float:
+        """Seconds left on the paddle width power-up (0 when inactive)."""
+        return self.active_powerups.get(POWERUP_WIDE_PADDLE, 0) / FPS
+
+    def maybe_spawn_powerup(self, brick: Brick):
+        """Roll the drop chance for a destroyed brick and spawn a power-up."""
+        if random.random() < POWERUP_DROP_CHANCE:
+            self.spawn_powerup(brick.x + BRICK_WIDTH / 2, brick.y + BRICK_HEIGHT / 2)
+
+    def spawn_powerup(self, x: float, y: float, kind: str = POWERUP_WIDE_PADDLE) -> PowerUp:
+        """Spawn a falling power-up centered on (x, y)."""
+        powerup = PowerUp(x, y, kind)
+        self.powerups.append(powerup)
+        return powerup
+
+    def activate_powerup(self, powerup: PowerUp):
+        """Apply the effect of a collected power-up."""
+        if powerup.type == POWERUP_WIDE_PADDLE:
+            self.activate_wide_paddle()
+        if self.on_powerup_collected:
+            self.on_powerup_collected(powerup)
+
+    def activate_wide_paddle(self):
+        """Widen the paddle by 50% for 10 seconds; collecting again refreshes the timer."""
+        self.paddle.set_width(self.paddle.base_width * WIDE_PADDLE_FACTOR)
+        self.active_powerups[POWERUP_WIDE_PADDLE] = WIDE_PADDLE_DURATION
+
+    def _update_powerup_timers(self):
+        """Count down active power-ups and end the expired ones."""
+        for kind in list(self.active_powerups):
+            self.active_powerups[kind] -= 1
+            if self.active_powerups[kind] <= 0:
+                del self.active_powerups[kind]
+                if kind == POWERUP_WIDE_PADDLE:
+                    self.paddle.reset_width()
+
+    def _update_powerups(self):
+        """Move falling power-ups; collect those that touch the paddle."""
+        paddle_rect = self.paddle.rect
+        for powerup in list(self.powerups):
+            powerup.update()
+            if powerup.rect.colliderect(paddle_rect):
+                self.powerups.remove(powerup)
+                self.activate_powerup(powerup)
+            elif powerup.off_screen:
+                self.powerups.remove(powerup)
 
     def set_state(self, new_state: GameState):
         """Transition to a new game state.
@@ -347,6 +479,9 @@ class Game:
         if self.state != GameState.PLAYING:
             return
 
+        self._update_powerup_timers()
+        self._update_powerups()
+
         self.ball.update()
 
         # Wall collisions
@@ -412,6 +547,8 @@ class Game:
                 if self.on_brick_destroyed:
                     self.on_brick_destroyed(brick)
 
+                self.maybe_spawn_powerup(brick)
+
                 # Only destroy one brick per frame
                 break
 
@@ -460,8 +597,14 @@ class Game:
 
     def _draw_game(self):
         """Draw the main game elements."""
-        # Draw paddle
-        pygame.draw.rect(self.screen, WHITE, self.paddle.rect)
+        # Draw paddle (green while the width power-up is active)
+        wide = POWERUP_WIDE_PADDLE in self.active_powerups
+        pygame.draw.rect(self.screen, GREEN if wide else WHITE, self.paddle.rect)
+
+        # Draw falling power-ups
+        for powerup in self.powerups:
+            pygame.draw.rect(self.screen, powerup.color, powerup.rect, border_radius=4)
+            pygame.draw.rect(self.screen, WHITE, powerup.rect, 1, border_radius=4)
 
         # Draw ball
         pygame.draw.circle(
@@ -489,6 +632,21 @@ class Game:
         high_score_text = self.font.render(f"High: {self.high_score}", True, GRAY)
         high_score_rect = high_score_text.get_rect(center=(SCREEN_WIDTH // 2, 20))
         self.screen.blit(high_score_text, high_score_rect)
+
+        # Power-up indicator: time left and a shrinking bar
+        if POWERUP_WIDE_PADDLE in self.active_powerups:
+            remaining = self.active_powerups[POWERUP_WIDE_PADDLE]
+            timer_text = self.font.render(
+                f"Wide paddle: {remaining / FPS:.1f}s", True, GREEN
+            )
+            self.screen.blit(timer_text, (10, SCREEN_HEIGHT - 30))
+            bar_x = 10 + timer_text.get_width() + 10
+            bar_width = 150
+            bar_rect = pygame.Rect(bar_x, SCREEN_HEIGHT - 24, bar_width, 10)
+            pygame.draw.rect(self.screen, DARK_GRAY, bar_rect)
+            filled = bar_rect.copy()
+            filled.width = int(bar_width * remaining / WIDE_PADDLE_DURATION)
+            pygame.draw.rect(self.screen, GREEN, filled)
 
     def _draw_paused_overlay(self):
         """Draw the pause overlay."""
@@ -564,6 +722,8 @@ class Game:
             "lives": self.lives,
             "ball_position": (self.ball.position.x, self.ball.position.y),
             "paddle_position": self.paddle.x,
+            "paddle_width": self.paddle.width,
+            "powerups": len(self.powerups),
             "bricks_remaining": sum(1 for b in self.bricks if b.alive),
             "frame_count": self.frame_count,
             "running": self.running,

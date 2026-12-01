@@ -58,6 +58,16 @@ ALIEN_START_Y = 80
 ALIEN_MOVE_SPEED = 1
 ALIEN_DROP_DISTANCE = 20
 ALIEN_SHOOT_CHANCE = 0.002  # Per alien per frame
+BASE_MOVE_DELAY = 30  # Frames between fleet moves in wave 1
+
+# Wave settings
+MAX_WAVES = 5  # Clearing this many waves wins the game
+WAVE_DELAY_STEP = 4  # Each wave starts this many frames faster
+MIN_WAVE_MOVE_DELAY = 10  # Slowest a later wave's full fleet may start
+WAVE_START_Y_STEP = 10  # Each wave starts this many pixels lower
+WAVE_SHOOT_CHANCE_STEP = 0.25  # Each wave shoots this much more often
+WAVE_BULLET_SPEED_STEP = 0.5  # Each wave's bullets are this much faster
+WAVE_TRANSITION_FRAMES = 2 * FPS  # "WAVE N" pause before a new fleet moves
 
 # Shield settings
 SHIELD_COUNT = 4
@@ -237,22 +247,31 @@ class AlienFleet:
         self.aliens: List[Alien] = []
         self.direction = 1  # 1 = right, -1 = left
         self.move_timer = 0
-        self.move_delay = 30  # Frames between moves
+        self.move_delay = BASE_MOVE_DELAY  # Frames between moves
         self.reset()
 
-    def reset(self):
-        """Reset the fleet to initial positions."""
+    def reset(self, wave: int = 1):
+        """Reset the fleet to initial positions for the given wave.
+
+        Each wave after the first starts faster, lower on the screen, shoots
+        more often and fires faster bullets.
+        """
         self.aliens = []
         self.direction = 1
         self.move_timer = 0
-        self.move_delay = 30
+        self.wave = wave
+        self.base_move_delay = max(MIN_WAVE_MOVE_DELAY, BASE_MOVE_DELAY - (wave - 1) * WAVE_DELAY_STEP)
+        self.move_delay = self.base_move_delay
+        self.shoot_chance_multiplier = 1 + (wave - 1) * WAVE_SHOOT_CHANCE_STEP
+        self.bullet_speed = ALIEN_BULLET_SPEED + (wave - 1) * WAVE_BULLET_SPEED_STEP
 
         start_x = (SCREEN_WIDTH - (ALIEN_COLS * (ALIEN_WIDTH + ALIEN_PADDING_X) - ALIEN_PADDING_X)) // 2
+        start_y = ALIEN_START_Y + (wave - 1) * WAVE_START_Y_STEP
 
         for row in range(ALIEN_ROWS):
             for col in range(ALIEN_COLS):
                 x = start_x + col * (ALIEN_WIDTH + ALIEN_PADDING_X)
-                y = ALIEN_START_Y + row * (ALIEN_HEIGHT + ALIEN_PADDING_Y)
+                y = start_y + row * (ALIEN_HEIGHT + ALIEN_PADDING_Y)
                 self.aliens.append(Alien(row=row, col=col, x=x, y=y))
 
     def update(self) -> bool:
@@ -287,7 +306,7 @@ class AlienFleet:
             self.direction *= -1
             # Speed up as aliens are destroyed
             alive_count = sum(1 for a in self.aliens if a.alive)
-            self.move_delay = max(5, int(30 * alive_count / (ALIEN_ROWS * ALIEN_COLS)))
+            self.move_delay = max(5, int(self.base_move_delay * alive_count / (ALIEN_ROWS * ALIEN_COLS)))
         else:
             # Move sideways
             for alien in self.aliens:
@@ -318,11 +337,11 @@ class AlienFleet:
         """
         shooters = self.get_shooters()
         for alien in shooters:
-            if random.random() < ALIEN_SHOOT_CHANCE:
+            if random.random() < ALIEN_SHOOT_CHANCE * self.shoot_chance_multiplier:
                 return Bullet(
                     x=alien.x + ALIEN_WIDTH // 2 - BULLET_WIDTH // 2,
                     y=alien.y + ALIEN_HEIGHT,
-                    speed=ALIEN_BULLET_SPEED,
+                    speed=self.bullet_speed,
                     is_player_bullet=False
                 )
         return None
@@ -448,6 +467,11 @@ class Game:
         self.shoot_cooldown = 0
         self.shoot_delay = 15  # Frames between shots
 
+        # Waves
+        self.wave_number = 1
+        self.max_waves = MAX_WAVES
+        self.wave_transition_timer = 0  # Frames left of the "WAVE N" pause
+
         # Callbacks for testing
         self.on_score: Optional[Callable[[int], None]] = None
         self.on_state_change: Optional[Callable[[GameState, GameState], None]] = None
@@ -474,6 +498,21 @@ class Game:
         self.score = 0
         self.lives = INITIAL_LIVES
         self.shoot_cooldown = 0
+        self.wave_number = 1
+        self.wave_transition_timer = WAVE_TRANSITION_FRAMES
+
+    def start_next_wave(self):
+        """Begin the next, harder wave.
+
+        The fleet is rebuilt for the new wave; score, lives, shields and the
+        player's position carry over. Bullets in flight are cleared, and the
+        new fleet holds still while "WAVE N" is announced.
+        """
+        self.wave_number += 1
+        self.fleet.reset(self.wave_number)
+        self.player_bullets = []
+        self.alien_bullets = []
+        self.wave_transition_timer = WAVE_TRANSITION_FRAMES
 
     def set_state(self, new_state: GameState):
         """Transition to a new game state.
@@ -616,20 +655,27 @@ class Game:
                         self.alien_bullets.remove(bullet)
                     break
 
-        # Update alien fleet
-        reached_bottom = self.fleet.update()
-        if reached_bottom:
-            self.set_state(GameState.GAME_OVER)
-            return
+        if self.wave_transition_timer > 0:
+            # The new wave holds still and silent while it is announced
+            self.wave_transition_timer -= 1
+        else:
+            # Update alien fleet
+            reached_bottom = self.fleet.update()
+            if reached_bottom:
+                self.set_state(GameState.GAME_OVER)
+                return
 
-        # Aliens try to shoot
-        new_bullet = self.fleet.try_shoot()
-        if new_bullet:
-            self.alien_bullets.append(new_bullet)
+            # Aliens try to shoot
+            new_bullet = self.fleet.try_shoot()
+            if new_bullet:
+                self.alien_bullets.append(new_bullet)
 
-        # Check for victory
+        # A cleared wave starts the next one; clearing the last wave wins
         if self.fleet.all_dead:
-            self.set_state(GameState.VICTORY)
+            if self.wave_number >= self.max_waves:
+                self.set_state(GameState.VICTORY)
+            else:
+                self.start_next_wave()
 
     def draw(self):
         """Render the current game state."""
@@ -700,6 +746,14 @@ class Game:
         high_score_text = self.font.render(f"High: {self.high_score}", True, GRAY)
         high_score_rect = high_score_text.get_rect(center=(SCREEN_WIDTH // 2, 20))
         self.screen.blit(high_score_text, high_score_rect)
+
+        wave_text = self.font.render(f"Wave: {self.wave_number}/{self.max_waves}", True, WHITE)
+        self.screen.blit(wave_text, (10, 40))
+
+        if self.wave_transition_timer > 0 and self.state == GameState.PLAYING:
+            banner = self.large_font.render(f"WAVE {self.wave_number}", True, YELLOW)
+            banner_rect = banner.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2))
+            self.screen.blit(banner, banner_rect)
 
     def _draw_paused_overlay(self):
         """Draw the pause overlay."""
@@ -775,6 +829,7 @@ class Game:
             "lives": self.lives,
             "player_x": self.player.x,
             "aliens_remaining": self.fleet.alive_count,
+            "wave": self.wave_number,
             "player_bullets": len(self.player_bullets),
             "alien_bullets": len(self.alien_bullets),
             "frame_count": self.frame_count,

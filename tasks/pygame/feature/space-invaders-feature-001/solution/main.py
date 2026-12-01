@@ -59,6 +59,15 @@ ALIEN_MOVE_SPEED = 1
 ALIEN_DROP_DISTANCE = 20
 ALIEN_SHOOT_CHANCE = 0.002  # Per alien per frame
 
+# Mystery ship settings
+MYSTERY_SHIP_WIDTH = 50
+MYSTERY_SHIP_HEIGHT = 20
+MYSTERY_SHIP_Y = 45  # Above the alien fleet, below the HUD
+MYSTERY_SHIP_SPEED = 3  # Pixels per frame (the fleet moves 1 pixel per move)
+MYSTERY_SHIP_MIN_INTERVAL = 20 * FPS  # Frames of play between appearances
+MYSTERY_SHIP_MAX_INTERVAL = 40 * FPS
+MYSTERY_SHIP_POINTS = (50, 100, 150, 300)
+
 # Shield settings
 SHIELD_COUNT = 4
 SHIELD_WIDTH = 70
@@ -411,6 +420,71 @@ class Shield:
                 pygame.draw.rect(surface, GREEN, block.rect)
 
 
+class MysteryShip:
+    """The bonus saucer that crosses the top of the screen now and then."""
+
+    def __init__(self):
+        self.width = MYSTERY_SHIP_WIDTH
+        self.height = MYSTERY_SHIP_HEIGHT
+        self.y = MYSTERY_SHIP_Y
+        self.speed = MYSTERY_SHIP_SPEED
+        self.reset()
+
+    def reset(self):
+        """Deactivate the ship and start a fresh wait for its next pass."""
+        self.active = False
+        self.x = -self.width
+        self.direction = 1
+        self.points = 0
+        self.anim_frame = 0
+        self.spawn_timer = random.randint(MYSTERY_SHIP_MIN_INTERVAL, MYSTERY_SHIP_MAX_INTERVAL)
+
+    def spawn(self):
+        """Start a pass from a random edge with a random bonus value."""
+        self.active = True
+        self.direction = random.choice((1, -1))
+        self.x = -self.width if self.direction > 0 else SCREEN_WIDTH
+        self.points = random.choice(MYSTERY_SHIP_POINTS)
+        self.anim_frame = 0
+
+    def deactivate(self):
+        """End the current pass and wait 20-40 seconds for the next one."""
+        self.active = False
+        self.spawn_timer = random.randint(MYSTERY_SHIP_MIN_INTERVAL, MYSTERY_SHIP_MAX_INTERVAL)
+
+    def update(self):
+        """Count down to the next pass, or fly the current one."""
+        if not self.active:
+            self.spawn_timer -= 1
+            if self.spawn_timer <= 0:
+                self.spawn()
+            return
+
+        self.x += self.speed * self.direction
+        self.anim_frame += 1
+        if (self.direction > 0 and self.x >= SCREEN_WIDTH) or \
+                (self.direction < 0 and self.x + self.width <= 0):
+            self.deactivate()
+
+    @property
+    def rect(self) -> pygame.Rect:
+        """Get mystery ship rectangle for collision detection."""
+        return pygame.Rect(self.x, self.y, self.width, self.height)
+
+    def draw(self, surface: pygame.Surface):
+        """Draw a red saucer with blinking lights."""
+        if not self.active:
+            return
+        body = pygame.Rect(self.x, self.y + self.height // 3, self.width, self.height // 2)
+        dome = pygame.Rect(self.x + self.width // 4, self.y, self.width // 2, self.height // 2 + 2)
+        pygame.draw.ellipse(surface, RED, body)
+        pygame.draw.ellipse(surface, MAGENTA, dome)
+        light_color = YELLOW if (self.anim_frame // 8) % 2 == 0 else WHITE
+        for i in range(4):
+            lx = int(self.x + self.width * (i + 1) / 5)
+            pygame.draw.circle(surface, light_color, (lx, int(self.y + self.height * 0.6)), 2)
+
+
 class Game:
     """Main game class managing all game logic and rendering."""
 
@@ -437,6 +511,7 @@ class Game:
         self.shields: List[Shield] = []
         self.player_bullets: List[Bullet] = []
         self.alien_bullets: List[Bullet] = []
+        self.mystery_ship = MysteryShip()
 
         # Game state
         self.state = GameState.MENU
@@ -453,6 +528,7 @@ class Game:
         self.on_state_change: Optional[Callable[[GameState, GameState], None]] = None
         self.on_alien_destroyed: Optional[Callable[[Alien], None]] = None
         self.on_life_lost: Optional[Callable[[int], None]] = None
+        self.on_mystery_ship_destroyed: Optional[Callable[[int], None]] = None
 
         self._create_shields()
 
@@ -469,6 +545,7 @@ class Game:
         self.player.reset()
         self.fleet.reset()
         self._create_shields()
+        self.mystery_ship.reset()
         self.player_bullets = []
         self.alien_bullets = []
         self.score = 0
@@ -584,6 +661,19 @@ class Game:
                         self.on_alien_destroyed(alien)
                     break
 
+            # Check collision with the mystery ship
+            if (bullet in self.player_bullets and self.mystery_ship.active
+                    and bullet.rect.colliderect(self.mystery_ship.rect)):
+                self.player_bullets.remove(bullet)
+                points = self.mystery_ship.points
+                self.score += points
+                self.mystery_ship.deactivate()
+                if self.on_score:
+                    self.on_score(points)
+                if self.on_mystery_ship_destroyed:
+                    self.on_mystery_ship_destroyed(points)
+                continue
+
             # Check collision with shields
             for shield in self.shields:
                 if bullet in self.player_bullets and shield.check_collision(bullet.rect):
@@ -615,6 +705,9 @@ class Game:
                     if bullet in self.alien_bullets:
                         self.alien_bullets.remove(bullet)
                     break
+
+        # Update the mystery ship
+        self.mystery_ship.update()
 
         # Update alien fleet
         reached_bottom = self.fleet.update()
@@ -678,6 +771,9 @@ class Game:
 
         # Draw alien fleet
         self.fleet.draw(self.screen)
+
+        # Draw the mystery ship
+        self.mystery_ship.draw(self.screen)
 
         # Draw shields
         for shield in self.shields:

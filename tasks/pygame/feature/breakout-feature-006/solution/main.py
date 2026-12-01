@@ -5,6 +5,7 @@ A baseline implementation for the Game Development Benchmark.
 Features:
 - Paddle controlled by left/right arrow keys or A/D
 - Ball physics with angle-based reflections
+- Ball speeds up a little with every brick destroyed (capped at 1.5x)
 - Multiple rows of colored bricks
 - Scoring system
 - Lives system
@@ -13,6 +14,7 @@ Features:
 """
 
 import argparse
+import math
 import os
 import sys
 from dataclasses import dataclass
@@ -41,6 +43,8 @@ PADDLE_Y = SCREEN_HEIGHT - 50
 BALL_RADIUS = 8
 BALL_SPEED = 5
 BALL_START_Y = SCREEN_HEIGHT - 100
+BALL_SPEED_FACTOR = 1.005     # +0.5% per brick destroyed
+BALL_MAX_SPEED_MULTIPLIER = 1.5
 
 # Brick settings
 BRICK_ROWS = 5
@@ -135,8 +139,31 @@ class Ball:
 
     def __init__(self):
         self.radius = BALL_RADIUS
-        self.speed = BALL_SPEED
+        self.base_speed = BALL_SPEED
+        self.speed = self.base_speed
         self.reset()
+
+    @property
+    def max_speed(self) -> float:
+        """Speed cap that keeps the game playable."""
+        return self.base_speed * BALL_MAX_SPEED_MULTIPLIER
+
+    def _rescale_velocity(self):
+        """Keep the ball's direction but set its velocity magnitude to `speed`."""
+        magnitude = math.hypot(self.velocity.x, self.velocity.y)
+        if magnitude > 0:
+            scale = self.speed / magnitude
+            self.velocity = Vector2(self.velocity.x * scale, self.velocity.y * scale)
+
+    def increase_speed(self, factor: float = BALL_SPEED_FACTOR):
+        """Multiply the speed by `factor`, never past 1.5x the base speed."""
+        self.speed = min(self.speed * factor, self.max_speed)
+        self._rescale_velocity()
+
+    def reset_speed(self):
+        """Return to the base speed, keeping the current direction."""
+        self.speed = self.base_speed
+        self._rescale_velocity()
 
     def reset(self):
         """Reset ball to starting position above paddle."""
@@ -174,7 +201,6 @@ class Ball:
 
         # Calculate new angle based on hit position
         # Hit center: go straight up, hit edges: go at angle
-        import math
         max_angle = math.pi / 3  # 60 degrees max
         angle = relative_x * max_angle
 
@@ -266,13 +292,15 @@ class Game:
     def reset_game(self):
         """Reset game to initial state for a new game."""
         self.paddle.reset()
+        self.ball.reset_speed()
         self.ball.reset()
         self._create_bricks()
         self.score = 0
         self.lives = INITIAL_LIVES
 
     def reset_ball(self):
-        """Reset ball position after losing a life."""
+        """Reset ball position and speed after losing a life."""
+        self.ball.reset_speed()
         self.ball.reset()
         self.paddle.reset()
 
@@ -412,6 +440,9 @@ class Game:
                 if self.on_brick_destroyed:
                     self.on_brick_destroyed(brick)
 
+                # The ball gets a little faster with every brick
+                self.ball.increase_speed()
+
                 # Only destroy one brick per frame
                 break
 
@@ -481,6 +512,11 @@ class Game:
         # Draw HUD
         score_text = self.font.render(f"Score: {self.score}", True, WHITE)
         self.screen.blit(score_text, (10, 10))
+
+        speed_text = self.font.render(
+            f"Speed: {self.ball.speed / self.ball.base_speed:.2f}x", True, GRAY
+        )
+        self.screen.blit(speed_text, (10, SCREEN_HEIGHT - 30))
 
         lives_text = self.font.render(f"Lives: {self.lives}", True, WHITE)
         lives_rect = lives_text.get_rect(topright=(SCREEN_WIDTH - 10, 10))
@@ -563,6 +599,7 @@ class Game:
             "score": self.score,
             "lives": self.lives,
             "ball_position": (self.ball.position.x, self.ball.position.y),
+            "ball_speed": self.ball.speed,
             "paddle_position": self.paddle.x,
             "bricks_remaining": sum(1 for b in self.bricks if b.alive),
             "frame_count": self.frame_count,

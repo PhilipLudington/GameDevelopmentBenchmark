@@ -8,7 +8,8 @@ Features:
 - Multiple rows of colored bricks
 - Scoring system
 - Lives system
-- Game states (menu, playing, paused, game over, victory)
+- Game states (menu, playing, paused, countdown, game over, victory)
+- 3-2-1 countdown before play resumes from pause
 - Headless mode support for automated testing
 """
 
@@ -55,6 +56,10 @@ BRICK_LEFT_OFFSET = (SCREEN_WIDTH - (BRICK_COLS * (BRICK_WIDTH + BRICK_PADDING) 
 INITIAL_LIVES = 3
 POINTS_PER_BRICK = 10
 
+# Countdown shown when resuming from pause
+COUNTDOWN_START = 3
+COUNTDOWN_STEP_FRAMES = FPS   # each number shows for 1 second
+
 # Colors
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
@@ -74,6 +79,7 @@ class GameState(Enum):
     MENU = "menu"
     PLAYING = "playing"
     PAUSED = "paused"
+    COUNTDOWN = "countdown"
     GAME_OVER = "game_over"
     VICTORY = "victory"
 
@@ -247,6 +253,10 @@ class Game:
         self.frame_count = 0
         self.running = True
 
+        # Resume countdown: the number on screen and frames it has shown
+        self.countdown_value = 0
+        self.countdown_timer = 0
+
         # Callbacks for testing
         self.on_score: Optional[Callable[[int], None]] = None
         self.on_state_change: Optional[Callable[[GameState, GameState], None]] = None
@@ -295,9 +305,17 @@ class Game:
         if new_state == GameState.PLAYING:
             if old_state == GameState.MENU or old_state == GameState.GAME_OVER or old_state == GameState.VICTORY:
                 self.reset_game()
+        elif new_state == GameState.COUNTDOWN:
+            self.countdown_value = COUNTDOWN_START
+            self.countdown_timer = 0
         elif new_state == GameState.GAME_OVER:
             if self.score > self.high_score:
                 self.high_score = self.score
+
+    def resume(self):
+        """Leave pause through the 3-2-1 countdown."""
+        if self.state == GameState.PAUSED:
+            self.set_state(GameState.COUNTDOWN)
 
     def handle_events(self):
         """Process pygame events."""
@@ -311,7 +329,9 @@ class Game:
                     if self.state == GameState.PLAYING:
                         self.set_state(GameState.PAUSED)
                     elif self.state == GameState.PAUSED:
-                        self.set_state(GameState.PLAYING)
+                        self.resume()
+                    elif self.state == GameState.COUNTDOWN:
+                        self.set_state(GameState.PAUSED)
                     elif self.state in (GameState.MENU, GameState.GAME_OVER, GameState.VICTORY):
                         self.running = False
 
@@ -319,7 +339,7 @@ class Game:
                     if self.state == GameState.MENU:
                         self.set_state(GameState.PLAYING)
                     elif self.state == GameState.PAUSED:
-                        self.set_state(GameState.PLAYING)
+                        self.resume()
                     elif self.state == GameState.GAME_OVER:
                         self.set_state(GameState.PLAYING)
                     elif self.state == GameState.VICTORY:
@@ -329,7 +349,9 @@ class Game:
                     if self.state == GameState.PLAYING:
                         self.set_state(GameState.PAUSED)
                     elif self.state == GameState.PAUSED:
-                        self.set_state(GameState.PLAYING)
+                        self.resume()
+                    elif self.state == GameState.COUNTDOWN:
+                        self.set_state(GameState.PAUSED)
 
     def handle_continuous_input(self):
         """Handle continuous key presses for paddle movement."""
@@ -344,6 +366,10 @@ class Game:
 
     def update(self):
         """Update game logic for one frame."""
+        if self.state == GameState.COUNTDOWN:
+            self._update_countdown()
+            return
+
         if self.state != GameState.PLAYING:
             return
 
@@ -419,6 +445,16 @@ class Game:
         if all(not brick.alive for brick in self.bricks):
             self.set_state(GameState.VICTORY)
 
+    def _update_countdown(self):
+        """Advance the countdown; ball and paddle stay frozen until it ends."""
+        self.countdown_timer += 1
+        if self.countdown_timer >= COUNTDOWN_STEP_FRAMES:
+            self.countdown_timer = 0
+            self.countdown_value -= 1
+            if self.countdown_value <= 0:
+                self.countdown_value = 0
+                self.set_state(GameState.PLAYING)
+
     def draw(self):
         """Render the current game state."""
         self.screen.fill(BLACK)
@@ -430,6 +466,9 @@ class Game:
         elif self.state == GameState.PAUSED:
             self._draw_game()
             self._draw_paused_overlay()
+        elif self.state == GameState.COUNTDOWN:
+            self._draw_game()
+            self._draw_countdown_overlay()
         elif self.state == GameState.GAME_OVER:
             self._draw_game()
             self._draw_game_over_overlay()
@@ -504,6 +543,22 @@ class Game:
         resume_rect = resume_text.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 50))
         self.screen.blit(resume_text, resume_rect)
 
+    def _draw_countdown_overlay(self):
+        """Draw the large countdown number, shrinking as each second passes."""
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 96))
+        self.screen.blit(overlay, (0, 0))
+
+        if self.countdown_value <= 0:
+            return
+        number = self.large_font.render(str(self.countdown_value), True, YELLOW)
+        progress = self.countdown_timer / COUNTDOWN_STEP_FRAMES
+        scale = 3.0 - 1.5 * progress  # starts big, settles as the second ends
+        size = (max(1, int(number.get_width() * scale)), max(1, int(number.get_height() * scale)))
+        number = pygame.transform.smoothscale(number, size)
+        number_rect = number.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2))
+        self.screen.blit(number, number_rect)
+
     def _draw_game_over_overlay(self):
         """Draw the game over overlay."""
         overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
@@ -566,6 +621,7 @@ class Game:
             "paddle_position": self.paddle.x,
             "bricks_remaining": sum(1 for b in self.bricks if b.alive),
             "frame_count": self.frame_count,
+            "countdown": self.countdown_value,
             "running": self.running,
         }
 

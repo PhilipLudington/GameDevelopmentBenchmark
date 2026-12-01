@@ -66,6 +66,17 @@ SHIELD_HEIGHT = 50
 SHIELD_Y = SCREEN_HEIGHT - 150
 SHIELD_BLOCK_SIZE = 5
 
+# Power-up settings
+POWERUP_DROP_CHANCE = 0.15  # Chance a destroyed alien drops a power-up
+POWERUP_SIZE = 16
+POWERUP_FALL_SPEED = 2
+POWERUP_DURATION = 8 * FPS  # Frames a timed power-up lasts
+RAPID_FIRE_DELAY_FACTOR = 0.4  # Rapid fire cuts the shot cooldown by 60%
+WIDE_SHOT_SPREAD = 2.0  # Sideways speed of the outer wide-shot bullets
+SHIELD_REPAIR_FRACTION = 0.25  # Share of each shield's lost blocks repaired
+SLOW_ALIENS_FACTOR = 2  # Slow aliens doubles the fleet's move delay
+MAX_LIVES = 9
+
 # Game settings
 INITIAL_LIVES = 3
 POINTS_ROW_1 = 30  # Top row
@@ -84,9 +95,37 @@ CYAN = (0, 255, 255)
 MAGENTA = (255, 0, 255)
 GRAY = (128, 128, 128)
 
+ORANGE = (255, 165, 0)
+BLUE = (60, 120, 255)
+PINK = (255, 105, 180)
+
 # Alien colors by row (from top to bottom)
 ALIEN_COLORS = [MAGENTA, CYAN, CYAN, GREEN, GREEN]
 POINTS_PER_ROW = [POINTS_ROW_1, POINTS_ROW_2, POINTS_ROW_3, POINTS_ROW_4, POINTS_ROW_5]
+
+# Power-up types: timed ones last POWERUP_DURATION, instant ones act once
+TIMED_POWERUPS = ('rapid_fire', 'wide_shot', 'slow_aliens')
+INSTANT_POWERUPS = ('shield_repair', 'extra_life')
+POWERUP_TYPES = TIMED_POWERUPS + INSTANT_POWERUPS
+POWERUP_COLORS = {
+    'rapid_fire': ORANGE,
+    'wide_shot': BLUE,
+    'slow_aliens': CYAN,
+    'shield_repair': GREEN,
+    'extra_life': PINK,
+}
+POWERUP_LETTERS = {
+    'rapid_fire': 'R',
+    'wide_shot': 'W',
+    'slow_aliens': 'S',
+    'shield_repair': '+',
+    'extra_life': 'L',
+}
+POWERUP_NAMES = {
+    'rapid_fire': 'Rapid',
+    'wide_shot': 'Wide',
+    'slow_aliens': 'Slow',
+}
 
 
 class GameState(Enum):
@@ -164,6 +203,7 @@ class Bullet:
     y: float
     speed: float
     is_player_bullet: bool
+    dx: float = 0.0  # Sideways speed (the outer bullets of a wide shot)
 
     @property
     def rect(self) -> pygame.Rect:
@@ -172,6 +212,7 @@ class Bullet:
 
     def update(self):
         """Update bullet position."""
+        self.x += self.dx
         if self.is_player_bullet:
             self.y -= self.speed
         else:
@@ -179,12 +220,44 @@ class Bullet:
 
     def is_off_screen(self) -> bool:
         """Check if bullet has left the screen."""
-        return self.y < -BULLET_HEIGHT or self.y > SCREEN_HEIGHT
+        return (self.y < -BULLET_HEIGHT or self.y > SCREEN_HEIGHT
+                or self.x < -BULLET_WIDTH or self.x > SCREEN_WIDTH)
 
     def draw(self, surface: pygame.Surface):
         """Draw the bullet."""
         color = GREEN if self.is_player_bullet else RED
         pygame.draw.rect(surface, color, self.rect)
+
+
+@dataclass
+class PowerUp:
+    """A power-up falling from a destroyed alien."""
+    x: float
+    y: float
+    type: str  # One of POWERUP_TYPES
+    fall_speed: float = POWERUP_FALL_SPEED
+
+    @property
+    def rect(self) -> pygame.Rect:
+        """Get power-up rectangle for collision detection."""
+        return pygame.Rect(self.x, self.y, POWERUP_SIZE, POWERUP_SIZE)
+
+    @property
+    def color(self) -> tuple:
+        return POWERUP_COLORS[self.type]
+
+    def update(self):
+        """Fall downward."""
+        self.y += self.fall_speed
+
+    def is_off_screen(self) -> bool:
+        return self.y > SCREEN_HEIGHT
+
+    def draw(self, surface: pygame.Surface, font: pygame.font.Font):
+        """Draw a colored capsule with the type's letter."""
+        pygame.draw.rect(surface, self.color, self.rect, border_radius=4)
+        letter = font.render(POWERUP_LETTERS[self.type], True, BLACK)
+        surface.blit(letter, letter.get_rect(center=self.rect.center))
 
 
 @dataclass
@@ -238,6 +311,7 @@ class AlienFleet:
         self.direction = 1  # 1 = right, -1 = left
         self.move_timer = 0
         self.move_delay = 30  # Frames between moves
+        self.delay_multiplier = 1  # Raised while the slow aliens power-up runs
         self.reset()
 
     def reset(self):
@@ -246,6 +320,7 @@ class AlienFleet:
         self.direction = 1
         self.move_timer = 0
         self.move_delay = 30
+        self.delay_multiplier = 1
 
         start_x = (SCREEN_WIDTH - (ALIEN_COLS * (ALIEN_WIDTH + ALIEN_PADDING_X) - ALIEN_PADDING_X)) // 2
 
@@ -262,7 +337,7 @@ class AlienFleet:
             True if aliens reached the bottom (game over condition).
         """
         self.move_timer += 1
-        if self.move_timer < self.move_delay:
+        if self.move_timer < self.move_delay * self.delay_multiplier:
             return False
 
         self.move_timer = 0
@@ -384,6 +459,18 @@ class Shield:
                 block_y = self.y + row * SHIELD_BLOCK_SIZE
                 self.blocks.append(ShieldBlock(x=block_x, y=block_y))
 
+    def repair(self, fraction: float) -> int:
+        """Restore a share of this shield's destroyed blocks.
+
+        Returns:
+            The number of blocks restored.
+        """
+        dead = [block for block in self.blocks if not block.alive]
+        count = math.ceil(len(dead) * fraction)
+        for block in random.sample(dead, count):
+            block.alive = True
+        return count
+
     def check_collision(self, rect: pygame.Rect) -> bool:
         """Check and handle collision with a bullet.
 
@@ -430,6 +517,7 @@ class Game:
         self.clock = pygame.time.Clock()
         self.font = pygame.font.Font(None, 36)
         self.large_font = pygame.font.Font(None, 72)
+        self.small_font = pygame.font.Font(None, 20)
 
         # Game objects
         self.player = Player()
@@ -437,6 +525,9 @@ class Game:
         self.shields: List[Shield] = []
         self.player_bullets: List[Bullet] = []
         self.alien_bullets: List[Bullet] = []
+        self.powerups: List[PowerUp] = []
+        # Frames left on each timed power-up (0 = inactive)
+        self.active_powerups = {name: 0 for name in TIMED_POWERUPS}
 
         # Game state
         self.state = GameState.MENU
@@ -453,6 +544,7 @@ class Game:
         self.on_state_change: Optional[Callable[[GameState, GameState], None]] = None
         self.on_alien_destroyed: Optional[Callable[[Alien], None]] = None
         self.on_life_lost: Optional[Callable[[int], None]] = None
+        self.on_powerup_collected: Optional[Callable[[str], None]] = None
 
         self._create_shields()
 
@@ -474,6 +566,77 @@ class Game:
         self.score = 0
         self.lives = INITIAL_LIVES
         self.shoot_cooldown = 0
+        self.powerups.clear()
+        for name in self.active_powerups:
+            self.active_powerups[name] = 0
+        self.fleet.delay_multiplier = 1
+
+    @property
+    def power_ups(self) -> List[PowerUp]:
+        """Alias of `powerups`."""
+        return self.powerups
+
+    @property
+    def current_shoot_delay(self) -> int:
+        """Frames between player shots, shortened while rapid fire runs."""
+        if self.active_powerups['rapid_fire'] > 0:
+            return max(1, int(self.shoot_delay * RAPID_FIRE_DELAY_FACTOR))
+        return self.shoot_delay
+
+    def fire_player_bullet(self):
+        """Fire from the player's ship: three spread bullets with wide shot."""
+        x = self.player.center_x - BULLET_WIDTH // 2
+        spreads = (-WIDE_SHOT_SPREAD, 0.0, WIDE_SHOT_SPREAD) if self.active_powerups['wide_shot'] > 0 else (0.0,)
+        for dx in spreads:
+            self.player_bullets.append(Bullet(
+                x=x,
+                y=self.player.y,
+                speed=PLAYER_BULLET_SPEED,
+                is_player_bullet=True,
+                dx=dx
+            ))
+        self.shoot_cooldown = self.current_shoot_delay
+
+    def maybe_drop_powerup(self, alien: Alien):
+        """Give a destroyed alien its chance to drop a random power-up."""
+        if random.random() < POWERUP_DROP_CHANCE:
+            self.powerups.append(PowerUp(
+                x=alien.x + (ALIEN_WIDTH - POWERUP_SIZE) / 2,
+                y=alien.y + ALIEN_HEIGHT / 2,
+                type=random.choice(POWERUP_TYPES)
+            ))
+
+    def apply_powerup(self, kind: str):
+        """Apply a collected power-up's effect.
+
+        Timed power-ups start, or restart, their full duration; shield repair
+        and extra life act at once.
+        """
+        if kind in TIMED_POWERUPS:
+            self.active_powerups[kind] = POWERUP_DURATION
+        elif kind == 'shield_repair':
+            for shield in self.shields:
+                shield.repair(SHIELD_REPAIR_FRACTION)
+        elif kind == 'extra_life':
+            self.lives = min(MAX_LIVES, self.lives + 1)
+        if self.on_powerup_collected:
+            self.on_powerup_collected(kind)
+
+    def _update_powerups(self):
+        """Move falling power-ups, collect touched ones and run down timers."""
+        for name in self.active_powerups:
+            if self.active_powerups[name] > 0:
+                self.active_powerups[name] -= 1
+        self.fleet.delay_multiplier = SLOW_ALIENS_FACTOR if self.active_powerups['slow_aliens'] > 0 else 1
+
+        player_rect = self.player.rect
+        for powerup in self.powerups[:]:
+            powerup.update()
+            if powerup.rect.colliderect(player_rect):
+                self.powerups.remove(powerup)
+                self.apply_powerup(powerup.type)
+            elif powerup.is_off_screen():
+                self.powerups.remove(powerup)
 
     def set_state(self, new_state: GameState):
         """Transition to a new game state.
@@ -545,13 +708,7 @@ class Game:
 
         # Shooting
         if keys[pygame.K_SPACE] and self.shoot_cooldown == 0:
-            self.player_bullets.append(Bullet(
-                x=self.player.center_x - BULLET_WIDTH // 2,
-                y=self.player.y,
-                speed=PLAYER_BULLET_SPEED,
-                is_player_bullet=True
-            ))
-            self.shoot_cooldown = self.shoot_delay
+            self.fire_player_bullet()
 
     def update(self):
         """Update game logic for one frame."""
@@ -561,6 +718,9 @@ class Game:
         # Update shoot cooldown
         if self.shoot_cooldown > 0:
             self.shoot_cooldown -= 1
+
+        # Power-ups: falling, collection and timers
+        self._update_powerups()
 
         # Update player bullets
         for bullet in self.player_bullets[:]:
@@ -582,6 +742,7 @@ class Game:
                         self.on_score(alien.points)
                     if self.on_alien_destroyed:
                         self.on_alien_destroyed(alien)
+                    self.maybe_drop_powerup(alien)
                     break
 
             # Check collision with shields
@@ -683,6 +844,10 @@ class Game:
         for shield in self.shields:
             shield.draw(self.screen)
 
+        # Draw falling power-ups
+        for powerup in self.powerups:
+            powerup.draw(self.screen, self.small_font)
+
         # Draw bullets
         for bullet in self.player_bullets:
             bullet.draw(self.screen)
@@ -700,6 +865,16 @@ class Game:
         high_score_text = self.font.render(f"High: {self.high_score}", True, GRAY)
         high_score_rect = high_score_text.get_rect(center=(SCREEN_WIDTH // 2, 20))
         self.screen.blit(high_score_text, high_score_rect)
+
+        # Active timed power-ups with seconds left
+        hud_x = 10
+        for name in TIMED_POWERUPS:
+            frames = self.active_powerups[name]
+            if frames > 0:
+                seconds = math.ceil(frames / FPS)
+                label = self.small_font.render(f"{POWERUP_NAMES[name]} {seconds}s", True, POWERUP_COLORS[name])
+                self.screen.blit(label, (hud_x, 42))
+                hud_x += label.get_width() + 15
 
     def _draw_paused_overlay(self):
         """Draw the pause overlay."""
@@ -775,6 +950,8 @@ class Game:
             "lives": self.lives,
             "player_x": self.player.x,
             "aliens_remaining": self.fleet.alive_count,
+            "powerups": len(self.powerups),
+            "active_powerups": {k: v for k, v in self.active_powerups.items() if v > 0},
             "player_bullets": len(self.player_bullets),
             "alien_bullets": len(self.alien_bullets),
             "frame_count": self.frame_count,
@@ -792,13 +969,7 @@ class Game:
         elif action == 'right':
             self.player.move_right()
         elif action == 'shoot' and self.shoot_cooldown == 0:
-            self.player_bullets.append(Bullet(
-                x=self.player.center_x - BULLET_WIDTH // 2,
-                y=self.player.y,
-                speed=PLAYER_BULLET_SPEED,
-                is_player_bullet=True
-            ))
-            self.shoot_cooldown = self.shoot_delay
+            self.fire_player_bullet()
 
     def run(self, max_frames: Optional[int] = None):
         """Run the main game loop.
