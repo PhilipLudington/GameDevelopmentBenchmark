@@ -224,6 +224,7 @@ Every task validates with `mock:solution`; no task needs Caesar III files.
   (completed 2026-11-30)
   Reviewed: 2026-11-30 b814e8a9 (gaps 9, Philip 0)
 - [ ] Set up the new Mac mini for benchmark runs: venv from `requirements.txt`, API keys for Anthropic and OpenAI, Julius and Quake build dependencies; prove it with one `mock:solution` pass over all 225 tasks
+  waits: WAITING.md
 
 ### Testing Strategy
 `run-tests.sh` exits green on the new Mac mini; `scripts/run_benchmark.py -m mock:solution` passes all 225 tasks there.
