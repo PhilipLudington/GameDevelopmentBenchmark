@@ -36,6 +36,7 @@ Tasks include bug fixes, features, optimizations, mini-games, memory safety, cra
 
 - **2026-11-29:** `pong-002` to `pong-010` were rebuilt: each now has a planted bug or removed feature, tests that fail on the starting code, and a reference solution. Scores for these 9 tasks from runs before this date were measured on the earlier versions, whose tests passed on unchanged code.
 - **2026-11-30:** `quake-feat-002`, `quake-feat-003` and `quake-opt-001` to `quake-opt-003` are scored on their tests alone: their performance check, which could only score 0, no longer counts. Runs before this date scored these 5 tasks at most 0.5, so they failed whatever the answer.
+- **2026-12-01:** `snake-optimization-001`, `space-invaders-003` and `space-invaders-feature-001` have fixed tests: a test crashed before running any game code, bullets started too far from the shield to reach it in one update, and the idle player was shot dead before the mystery ship could appear. Runs before this date failed the first two tasks whatever the answer, and `space-invaders-feature-001` about 2 runs in 3 even with a correct answer.
 
 ## How to Run
 

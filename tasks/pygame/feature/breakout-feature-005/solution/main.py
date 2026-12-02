@@ -9,10 +9,13 @@ Features:
 - Scoring system
 - Lives system
 - Game states (menu, playing, paused, game over, victory)
+- Synthesized sound effects (silent in headless mode)
 - Headless mode support for automated testing
 """
 
 import argparse
+import array
+import math
 import os
 import sys
 from dataclasses import dataclass
@@ -55,6 +58,19 @@ BRICK_LEFT_OFFSET = (SCREEN_WIDTH - (BRICK_COLS * (BRICK_WIDTH + BRICK_PADDING) 
 INITIAL_LIVES = 3
 POINTS_PER_BRICK = 10
 
+# Sound effects: event name -> (frequency in Hz, duration in ms), or a list of
+# such notes played one after another
+SOUND_VOLUME = 0.3
+SOUND_SAMPLE_RATE = 44100
+SOUND_DEFINITIONS = {
+    "paddle": [(440, 60)],
+    "brick": [(880, 50)],
+    "wall": [(300, 30)],
+    "life_lost": [(330, 120), (220, 200)],
+    "game_over": [(392, 180), (330, 180), (262, 180), (196, 400)],
+    "victory": [(523, 120), (659, 120), (784, 120), (1047, 350)],
+}
+
 # Colors
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
@@ -67,6 +83,46 @@ BLUE = (0, 100, 255)
 
 # Brick colors by row (from top to bottom)
 BRICK_COLORS = [RED, ORANGE, YELLOW, GREEN, BLUE]
+
+
+def create_beep(notes: list[tuple[int, int]]) -> Optional["pygame.mixer.Sound"]:
+    """Synthesize a sound from (frequency, duration_ms) notes.
+
+    Builds 16-bit samples in the mixer's own format, using numpy when it is
+    installed and the standard library otherwise. Returns None if the mixer
+    is not initialized or the sound cannot be made.
+    """
+    try:
+        mixer_info = pygame.mixer.get_init()
+        if not mixer_info:
+            return None
+        sample_rate, sample_format, channels = mixer_info
+        if abs(sample_format) != 16:
+            return None
+
+        samples = []
+        for frequency, duration_ms in notes:
+            n_samples = int(sample_rate * duration_ms / 1000)
+            fade = max(1, min(n_samples // 10, int(sample_rate * 0.005)))
+            for i in range(n_samples):
+                # Short fade in/out so notes do not click
+                envelope = min(1.0, i / fade, (n_samples - i) / fade)
+                value = math.sin(2 * math.pi * frequency * i / sample_rate)
+                samples.append(int(value * envelope * SOUND_VOLUME * 32767))
+
+        try:
+            import numpy as np
+            wave = np.array(samples, dtype=np.int16)
+            if channels > 1:
+                wave = np.repeat(wave[:, None], channels, axis=1)
+            return pygame.sndarray.make_sound(np.ascontiguousarray(wave))
+        except ImportError:
+            interleaved = array.array("h")
+            for value in samples:
+                interleaved.extend([value] * channels)
+            return pygame.mixer.Sound(buffer=interleaved.tobytes())
+    except (pygame.error, ValueError, TypeError):
+        return None
 
 
 class GameState(Enum):
@@ -252,8 +308,42 @@ class Game:
         self.on_state_change: Optional[Callable[[GameState, GameState], None]] = None
         self.on_brick_destroyed: Optional[Callable[[Brick], None]] = None
         self.on_life_lost: Optional[Callable[[int], None]] = None
+        self.on_sound: Optional[Callable[[str], None]] = None
+
+        # Sound effects play only with a real display
+        self.sounds: dict[str, Optional[pygame.mixer.Sound]] = {}
+        self.sound_enabled = False
+        if not headless:
+            self._init_sounds()
 
         self._create_bricks()
+
+    def _init_sounds(self):
+        """Initialize the mixer and synthesize every sound effect.
+
+        Any failure leaves the game silent instead of crashing it.
+        """
+        try:
+            if not pygame.mixer.get_init():
+                pygame.mixer.init(frequency=SOUND_SAMPLE_RATE, size=-16, channels=2)
+        except pygame.error:
+            return
+        self.sounds = {name: create_beep(notes) for name, notes in SOUND_DEFINITIONS.items()}
+        self.sound_enabled = any(sound is not None for sound in self.sounds.values())
+
+    def play_sound(self, name: str):
+        """Play a named sound effect if sounds are enabled and it loaded."""
+        if self.on_sound:
+            self.on_sound(name)
+        if not self.sound_enabled:
+            return
+        sound = self.sounds.get(name)
+        if sound is None:
+            return
+        try:
+            sound.play()
+        except pygame.error:
+            pass
 
     def _create_bricks(self):
         """Create the initial grid of bricks."""
@@ -298,6 +388,9 @@ class Game:
         elif new_state == GameState.GAME_OVER:
             if self.score > self.high_score:
                 self.high_score = self.score
+            self.play_sound("game_over")
+        elif new_state == GameState.VICTORY:
+            self.play_sound("victory")
 
     def handle_events(self):
         """Process pygame events."""
@@ -353,13 +446,16 @@ class Game:
         if self.ball.position.x - self.ball.radius <= 0:
             self.ball.position.x = self.ball.radius
             self.ball.bounce_horizontal()
+            self.play_sound("wall")
         elif self.ball.position.x + self.ball.radius >= SCREEN_WIDTH:
             self.ball.position.x = SCREEN_WIDTH - self.ball.radius
             self.ball.bounce_horizontal()
+            self.play_sound("wall")
 
         if self.ball.position.y - self.ball.radius <= 0:
             self.ball.position.y = self.ball.radius
             self.ball.bounce_vertical()
+            self.play_sound("wall")
 
         # Ball fell below paddle
         if self.ball.position.y + self.ball.radius >= SCREEN_HEIGHT:
@@ -368,8 +464,10 @@ class Game:
                 self.on_life_lost(self.lives)
 
             if self.lives <= 0:
+                # The game over sound plays on entering GAME_OVER
                 self.set_state(GameState.GAME_OVER)
             else:
+                self.play_sound("life_lost")
                 self.reset_ball()
             return
 
@@ -379,6 +477,7 @@ class Game:
             if self.ball.velocity.y > 0:
                 self.ball.position.y = self.paddle.y - self.ball.radius
                 self.ball.bounce_off_paddle(self.paddle)
+                self.play_sound("paddle")
 
         # Brick collisions
         for brick in self.bricks:
@@ -403,6 +502,8 @@ class Game:
                     self.ball.bounce_horizontal()
                 else:
                     self.ball.bounce_vertical()
+
+                self.play_sound("brick")
 
                 # Update score
                 old_score = self.score

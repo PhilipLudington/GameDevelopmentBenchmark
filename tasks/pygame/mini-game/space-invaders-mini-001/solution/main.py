@@ -68,6 +68,7 @@ SHIELD_BLOCK_SIZE = 5
 
 # Game settings
 INITIAL_LIVES = 3
+TEAM_LIVES = 5  # Shared lives in two-player mode
 POINTS_ROW_1 = 30  # Top row
 POINTS_ROW_2 = 20
 POINTS_ROW_3 = 20
@@ -117,16 +118,35 @@ class Vector2:
 class Player:
     """Player-controlled ship at the bottom of the screen."""
 
-    def __init__(self):
+    def __init__(self, player_num: int = 1, num_players: int = 1):
+        """Create a ship.
+
+        Args:
+            player_num: 1 or 2. Player 1 is green, player 2 cyan.
+            num_players: Players in the game. Alone, the ship starts at the
+                center; with two, player 1 starts on the left quarter of the
+                screen and player 2 on the right.
+        """
+        self.player_num = player_num
+        self.num_players = num_players
+        self.color = GREEN if player_num == 1 else CYAN
         self.width = PLAYER_WIDTH
         self.height = PLAYER_HEIGHT
         self.speed = PLAYER_SPEED
+        self.shoot_cooldown = 0
+        self.kills = 0
+        self.points = 0
         self.reset()
 
     def reset(self):
-        """Reset player to center position."""
-        self.x = (SCREEN_WIDTH - self.width) // 2
+        """Reset player to its starting position."""
+        if self.num_players == 1:
+            center = SCREEN_WIDTH / 2
+        else:
+            center = SCREEN_WIDTH * (1 if self.player_num == 1 else 3) / 4
+        self.x = int(center - self.width / 2)
         self.y = PLAYER_Y
+        self.shoot_cooldown = 0
 
     def move_left(self):
         """Move player left, clamped to screen bounds."""
@@ -154,7 +174,7 @@ class Player:
             (self.x + self.width, self.y + self.height),  # Bottom right
             (self.x, self.y + self.height),  # Bottom left
         ]
-        pygame.draw.polygon(surface, GREEN, points)
+        pygame.draw.polygon(surface, self.color, points)
 
 
 @dataclass
@@ -164,6 +184,7 @@ class Bullet:
     y: float
     speed: float
     is_player_bullet: bool
+    owner: int = 0  # Player number that fired it (0 for alien bullets)
 
     @property
     def rect(self) -> pygame.Rect:
@@ -432,7 +453,10 @@ class Game:
         self.large_font = pygame.font.Font(None, 72)
 
         # Game objects
-        self.player = Player()
+        self.num_players = 1
+        self.menu_selection = 1  # Mode highlighted on the menu
+        self.players: List[Player] = []
+        self.setup_players()
         self.fleet = AlienFleet()
         self.shields: List[Shield] = []
         self.player_bullets: List[Bullet] = []
@@ -445,7 +469,6 @@ class Game:
         self.lives = INITIAL_LIVES
         self.frame_count = 0
         self.running = True
-        self.shoot_cooldown = 0
         self.shoot_delay = 15  # Frames between shots
 
         # Callbacks for testing
@@ -464,16 +487,64 @@ class Game:
             x = spacing * (i + 1) - SHIELD_WIDTH // 2
             self.shields.append(Shield(x, SHIELD_Y))
 
+    @property
+    def player(self) -> Player:
+        """Player 1's ship (the only ship in one-player mode)."""
+        return self.players[0]
+
+    @property
+    def shoot_cooldown(self) -> int:
+        """Player 1's shot cooldown."""
+        return self.players[0].shoot_cooldown
+
+    @shoot_cooldown.setter
+    def shoot_cooldown(self, value: int):
+        self.players[0].shoot_cooldown = value
+
+    def setup_players(self):
+        """Create the ships for the current mode (num_players 1 or 2)."""
+        self.num_players = 2 if self.num_players >= 2 else 1
+        self.players = [Player(n, self.num_players) for n in range(1, self.num_players + 1)]
+
     def reset_game(self):
-        """Reset game to initial state."""
-        self.player.reset()
+        """Reset game to initial state for the current mode.
+
+        One player has INITIAL_LIVES; two players share TEAM_LIVES.
+        """
+        self.setup_players()
         self.fleet.reset()
         self._create_shields()
         self.player_bullets = []
         self.alien_bullets = []
         self.score = 0
-        self.lives = INITIAL_LIVES
-        self.shoot_cooldown = 0
+        self.lives = TEAM_LIVES if self.num_players == 2 else INITIAL_LIVES
+
+    def fire(self, player: Player) -> bool:
+        """Fire a bullet from a ship if its cooldown allows.
+
+        Returns:
+            True if a bullet was fired.
+        """
+        if player.shoot_cooldown > 0:
+            return False
+        self.player_bullets.append(Bullet(
+            x=player.center_x - BULLET_WIDTH // 2,
+            y=player.y,
+            speed=PLAYER_BULLET_SPEED,
+            is_player_bullet=True,
+            owner=player.player_num
+        ))
+        player.shoot_cooldown = self.shoot_delay
+        return True
+
+    def start_game(self, num_players: int):
+        """Start a new game from the menu in one- or two-player mode."""
+        self.num_players = num_players
+        self.menu_selection = num_players
+        if self.state == GameState.PLAYING:
+            self.reset_game()
+        else:
+            self.set_state(GameState.PLAYING)
 
     def set_state(self, new_state: GameState):
         """Transition to a new game state.
@@ -514,9 +585,16 @@ class Game:
                     elif self.state in (GameState.MENU, GameState.GAME_OVER, GameState.VICTORY):
                         self.running = False
 
+                elif self.state == GameState.MENU and event.key in (pygame.K_1, pygame.K_KP1):
+                    self.start_game(1)
+                elif self.state == GameState.MENU and event.key in (pygame.K_2, pygame.K_KP2):
+                    self.start_game(2)
+                elif self.state == GameState.MENU and event.key in (pygame.K_UP, pygame.K_DOWN, pygame.K_w, pygame.K_s):
+                    self.menu_selection = 2 if self.menu_selection == 1 else 1
+
                 elif event.key in (pygame.K_SPACE, pygame.K_RETURN):
                     if self.state == GameState.MENU:
-                        self.set_state(GameState.PLAYING)
+                        self.start_game(self.menu_selection)
                     elif self.state == GameState.PAUSED:
                         self.set_state(GameState.PLAYING)
                     elif self.state == GameState.GAME_OVER:
@@ -537,30 +615,41 @@ class Game:
 
         keys = pygame.key.get_pressed()
 
-        # Movement
-        if keys[pygame.K_LEFT] or keys[pygame.K_a]:
-            self.player.move_left()
-        if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
-            self.player.move_right()
+        if self.num_players == 1:
+            # One player: arrows or A/D to move, SPACE to shoot
+            if keys[pygame.K_LEFT] or keys[pygame.K_a]:
+                self.player.move_left()
+            if keys[pygame.K_RIGHT] or keys[pygame.K_d]:
+                self.player.move_right()
+            if keys[pygame.K_SPACE]:
+                self.fire(self.player)
+            return
 
-        # Shooting
-        if keys[pygame.K_SPACE] and self.shoot_cooldown == 0:
-            self.player_bullets.append(Bullet(
-                x=self.player.center_x - BULLET_WIDTH // 2,
-                y=self.player.y,
-                speed=PLAYER_BULLET_SPEED,
-                is_player_bullet=True
-            ))
-            self.shoot_cooldown = self.shoot_delay
+        p1, p2 = self.players[0], self.players[1]
+        # Player 1: A/D to move, W to shoot
+        if keys[pygame.K_a]:
+            p1.move_left()
+        if keys[pygame.K_d]:
+            p1.move_right()
+        if keys[pygame.K_w]:
+            self.fire(p1)
+        # Player 2: arrows to move, SPACE or UP to shoot
+        if keys[pygame.K_LEFT]:
+            p2.move_left()
+        if keys[pygame.K_RIGHT]:
+            p2.move_right()
+        if keys[pygame.K_SPACE] or keys[pygame.K_UP]:
+            self.fire(p2)
 
     def update(self):
         """Update game logic for one frame."""
         if self.state != GameState.PLAYING:
             return
 
-        # Update shoot cooldown
-        if self.shoot_cooldown > 0:
-            self.shoot_cooldown -= 1
+        # Update shoot cooldowns
+        for player in self.players:
+            if player.shoot_cooldown > 0:
+                player.shoot_cooldown -= 1
 
         # Update player bullets
         for bullet in self.player_bullets[:]:
@@ -576,8 +665,11 @@ class Game:
                     if bullet in self.player_bullets:
                         self.player_bullets.remove(bullet)
 
-                    old_score = self.score
                     self.score += alien.points
+                    if 1 <= bullet.owner <= len(self.players):
+                        shooter = self.players[bullet.owner - 1]
+                        shooter.kills += 1
+                        shooter.points += alien.points
                     if self.on_score:
                         self.on_score(alien.points)
                     if self.on_alien_destroyed:
@@ -597,8 +689,8 @@ class Game:
                 self.alien_bullets.remove(bullet)
                 continue
 
-            # Check collision with player
-            if bullet.rect.colliderect(self.player.rect):
+            # Check collision with either ship (players never hurt each other)
+            if any(bullet.rect.colliderect(player.rect) for player in self.players):
                 self.alien_bullets.remove(bullet)
                 self.lives -= 1
                 if self.on_life_lost:
@@ -657,24 +749,32 @@ class Game:
         title_rect = title.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 3))
         self.screen.blit(title, title_rect)
 
+        for i, mode in enumerate((1, 2)):
+            label = f"{mode} Player" + ("s (co-op)" if mode == 2 else "")
+            selected = self.menu_selection == mode
+            text = f"> {label} <" if selected else label
+            line = self.font.render(text, True, YELLOW if selected else GRAY)
+            line_rect = line.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 40 + i * 35))
+            self.screen.blit(line, line_rect)
+
         instructions = [
-            "Press SPACE or ENTER to start",
-            "Arrow keys or A/D to move",
-            "SPACE to shoot",
+            "Press 1 or 2, or UP/DOWN and SPACE, to start",
+            "1P: Arrows or A/D move, SPACE shoots",
+            "2P: P1 A/D + W    P2 Arrows + SPACE/UP",
             "P or ESC to pause",
-            "",
             f"High Score: {self.high_score}"
         ]
 
         for i, text in enumerate(instructions):
-            line = self.font.render(text, True, GRAY if i == 4 else WHITE)
-            line_rect = line.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + i * 35))
+            line = self.font.render(text, True, WHITE)
+            line_rect = line.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 50 + i * 35))
             self.screen.blit(line, line_rect)
 
     def _draw_game(self):
         """Draw the main game elements."""
-        # Draw player
-        self.player.draw(self.screen)
+        # Draw players
+        for player in self.players:
+            player.draw(self.screen)
 
         # Draw alien fleet
         self.fleet.draw(self.screen)
@@ -693,13 +793,20 @@ class Game:
         score_text = self.font.render(f"Score: {self.score}", True, WHITE)
         self.screen.blit(score_text, (10, 10))
 
-        lives_text = self.font.render(f"Lives: {self.lives}", True, WHITE)
+        lives_label = "Team Lives" if self.num_players == 2 else "Lives"
+        lives_text = self.font.render(f"{lives_label}: {self.lives}", True, WHITE)
         lives_rect = lives_text.get_rect(topright=(SCREEN_WIDTH - 10, 10))
         self.screen.blit(lives_text, lives_rect)
 
         high_score_text = self.font.render(f"High: {self.high_score}", True, GRAY)
         high_score_rect = high_score_text.get_rect(center=(SCREEN_WIDTH // 2, 20))
         self.screen.blit(high_score_text, high_score_rect)
+
+        if self.num_players == 2:
+            # Per-player contribution to the shared score
+            for i, player in enumerate(self.players):
+                stat = self.font.render(f"P{player.player_num}: {player.points}", True, player.color)
+                self.screen.blit(stat, (10, 40 + i * 28))
 
     def _draw_paused_overlay(self):
         """Draw the pause overlay."""
@@ -774,6 +881,8 @@ class Game:
             "score": self.score,
             "lives": self.lives,
             "player_x": self.player.x,
+            "players_x": [player.x for player in self.players],
+            "num_players": self.num_players,
             "aliens_remaining": self.fleet.alive_count,
             "player_bullets": len(self.player_bullets),
             "alien_bullets": len(self.alien_bullets),
@@ -781,24 +890,22 @@ class Game:
             "running": self.running,
         }
 
-    def inject_input(self, action: str):
+    def inject_input(self, action: str, player_num: int = 1):
         """Inject input for testing/bots.
 
         Args:
             action: One of 'left', 'right', 'shoot'
+            player_num: The ship to control (1 or 2).
         """
+        if not 1 <= player_num <= len(self.players):
+            return
+        player = self.players[player_num - 1]
         if action == 'left':
-            self.player.move_left()
+            player.move_left()
         elif action == 'right':
-            self.player.move_right()
-        elif action == 'shoot' and self.shoot_cooldown == 0:
-            self.player_bullets.append(Bullet(
-                x=self.player.center_x - BULLET_WIDTH // 2,
-                y=self.player.y,
-                speed=PLAYER_BULLET_SPEED,
-                is_player_bullet=True
-            ))
-            self.shoot_cooldown = self.shoot_delay
+            player.move_right()
+        elif action == 'shoot':
+            self.fire(player)
 
     def run(self, max_frames: Optional[int] = None):
         """Run the main game loop.
@@ -820,9 +927,13 @@ def main():
     parser = argparse.ArgumentParser(description="Space Invaders - Classic arcade game")
     parser.add_argument("--headless", action="store_true", help="Run in headless mode")
     parser.add_argument("--frames", type=int, help="Maximum frames to run (headless mode)")
+    parser.add_argument("--players", type=int, choices=(1, 2), default=1,
+                        help="Number of players (2 = cooperative mode)")
     args = parser.parse_args()
 
     game = Game(headless=args.headless)
+    game.num_players = args.players
+    game.menu_selection = args.players
 
     if args.headless and args.frames:
         game.set_state(GameState.PLAYING)

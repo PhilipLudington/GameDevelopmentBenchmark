@@ -40,6 +40,8 @@ GRAY = (128, 128, 128)
 # Game settings
 INITIAL_SNAKE_LENGTH = 3
 SCORE_PER_FOOD = 10
+NUM_OBSTACLES = 5
+OBSTACLE_SAFE_CELLS = 3  # Cells kept clear directly ahead of the snake's starting head
 
 
 class GameState(Enum):
@@ -222,23 +224,29 @@ class Snake:
 class Food:
     """Food entity."""
 
-    def __init__(self):
-        """Initialize food at a random position."""
+    def __init__(self, get_obstacles: Optional[Callable[[], List[Position]]] = None):
+        """Initialize food at a random position.
+
+        Args:
+            get_obstacles: Returns the current obstacle positions food must avoid
+        """
         self.position = Position(0, 0)
+        self.get_obstacles = get_obstacles
 
     def spawn(self, snake: Snake) -> None:
-        """Spawn food at a random position not occupied by the snake.
+        """Spawn food at a random position not occupied by the snake or an obstacle.
 
         Args:
             snake: The snake to avoid
         """
+        obstacles = set(self.get_obstacles()) if self.get_obstacles else set()
         while True:
             x = random.randint(0, GRID_WIDTH - 1)
             y = random.randint(0, GRID_HEIGHT - 1)
             self.position = Position(x, y)
 
-            # Make sure food doesn't spawn on snake
-            if not snake.check_collision(self.position):
+            # Make sure food doesn't spawn on snake or on an obstacle
+            if not snake.check_collision(self.position) and self.position not in obstacles:
                 break
 
     def check_eaten(self, snake: Snake) -> bool:
@@ -293,7 +301,10 @@ class Game:
         # Create game entities
         start_pos = Position(GRID_WIDTH // 2, GRID_HEIGHT // 2)
         self.snake = Snake(start_pos)
-        self.food = Food()
+        self.obstacles: List[Position] = []
+        self.num_obstacles = NUM_OBSTACLES
+        self.generate_obstacles()
+        self.food = Food(get_obstacles=lambda: self.obstacles)
         self.food.spawn(self.snake)
 
         self.score = 0
@@ -308,8 +319,42 @@ class Game:
         """Reset the game to initial state."""
         start_pos = Position(GRID_WIDTH // 2, GRID_HEIGHT // 2)
         self.snake.reset(start_pos)
+        self.generate_obstacles()
         self.food.spawn(self.snake)
         self.score = 0
+
+    def generate_obstacles(self) -> None:
+        """Generate random obstacle positions.
+
+        Obstacles never cover the snake, nor the few cells directly ahead of its
+        head, so a new game cannot end on its first moves.
+        """
+        self.obstacles = []
+        blocked = set(p.to_tuple() for p in self.snake.body)
+        dx, dy = self.snake.direction.value
+        head = self.snake.head
+        for step in range(1, OBSTACLE_SAFE_CELLS + 1):
+            blocked.add((head.x + dx * step, head.y + dy * step))
+
+        free_cells = GRID_WIDTH * GRID_HEIGHT - sum(
+            1 for (x, y) in blocked if 0 <= x < GRID_WIDTH and 0 <= y < GRID_HEIGHT
+        )
+        target = min(self.num_obstacles, free_cells)
+
+        while len(self.obstacles) < target:
+            x = random.randint(0, GRID_WIDTH - 1)
+            y = random.randint(0, GRID_HEIGHT - 1)
+            pos = Position(x, y)
+            if pos.to_tuple() not in blocked and pos not in self.obstacles:
+                self.obstacles.append(pos)
+
+    def check_obstacle_collision(self) -> bool:
+        """Check if the snake's head has hit an obstacle.
+
+        Returns:
+            True if collision detected
+        """
+        return self.snake.head in self.obstacles
 
     def handle_menu_input(self, event: pygame.event.Event) -> None:
         """Handle input in menu state.
@@ -408,6 +453,8 @@ class Game:
             death_reason = "wall"
         elif self.snake.check_self_collision():
             death_reason = "self"
+        elif self.check_obstacle_collision():
+            death_reason = "obstacle"
 
         if death_reason:
             if self.score > self.high_score:
@@ -434,6 +481,17 @@ class Game:
             pygame.draw.line(self.screen, GRAY, (x, 0), (x, SCREEN_HEIGHT), 1)
         for y in range(0, SCREEN_HEIGHT, CELL_SIZE):
             pygame.draw.line(self.screen, GRAY, (0, y), (SCREEN_WIDTH, y), 1)
+
+    def draw_obstacles(self) -> None:
+        """Draw the obstacles as gray squares."""
+        for obstacle in self.obstacles:
+            rect = pygame.Rect(
+                obstacle.x * CELL_SIZE,
+                obstacle.y * CELL_SIZE,
+                CELL_SIZE - 1,
+                CELL_SIZE - 1
+            )
+            pygame.draw.rect(self.screen, GRAY, rect)
 
     def draw_score(self) -> None:
         """Draw the current score."""
@@ -484,11 +542,13 @@ class Game:
             self.draw_menu()
         elif self.state == GameState.PLAYING:
             self.draw_grid()
+            self.draw_obstacles()
             self.draw_score()
             self.snake.draw(self.screen)
             self.food.draw(self.screen)
         elif self.state == GameState.PAUSED:
             self.draw_grid()
+            self.draw_obstacles()
             self.draw_score()
             self.snake.draw(self.screen)
             self.food.draw(self.screen)
@@ -536,6 +596,7 @@ class Game:
             "snake_head": self.snake.head.to_tuple(),
             "snake_direction": self.snake.direction.name,
             "food_pos": self.food.position.to_tuple(),
+            "obstacles": [o.to_tuple() for o in self.obstacles],
             "frame": self.frame_count,
         }
 

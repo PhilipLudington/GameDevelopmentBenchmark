@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Snake - A classic arcade game implemented in Pygame.
+"""Snake - A classic arcade game implemented in Pygame, for two players.
+
+Player 1 steers the green snake with WASD, player 2 the blue snake with the
+arrow keys. Both compete for the same food; the last snake alive wins.
 
 This is a baseline game for the Game Development Benchmark.
 It includes proper structure for testing and bug injection.
@@ -11,7 +14,7 @@ import random
 import sys
 from enum import Enum, auto
 from dataclasses import dataclass
-from typing import Callable, List, Tuple, Optional
+from typing import Callable, Dict, List, Tuple, Optional
 
 # Set up headless mode if requested before importing pygame
 if "--headless" in sys.argv or os.environ.get("SDL_VIDEODRIVER") == "dummy":
@@ -36,6 +39,8 @@ GREEN = (0, 255, 0)
 DARK_GREEN = (0, 200, 0)
 RED = (255, 0, 0)
 GRAY = (128, 128, 128)
+BLUE = (0, 140, 255)
+DARK_BLUE = (0, 90, 200)
 
 # Game settings
 INITIAL_SNAKE_LENGTH = 3
@@ -93,20 +98,44 @@ class Position:
 class Snake:
     """Snake entity."""
 
-    def __init__(self, start_pos: Position):
+    def __init__(
+        self,
+        start_pos: Position,
+        direction: Direction = Direction.RIGHT,
+        head_color: Tuple[int, int, int] = DARK_GREEN,
+        body_color: Tuple[int, int, int] = GREEN,
+    ):
         """Initialize the snake.
 
         Args:
             start_pos: Starting head position
+            direction: Starting direction; the body trails behind the head
+            head_color: Color of the head segment
+            body_color: Color of the other segments
         """
         self.body: List[Position] = []
-        self.direction = Direction.RIGHT
-        self.next_direction = Direction.RIGHT
+        self.start_direction = direction
+        self.direction = direction
+        self.next_direction = direction
         self.grow_pending = 0
+        self.head_color = head_color
+        self.body_color = body_color
 
         # Initialize snake body
-        for i in range(INITIAL_SNAKE_LENGTH):
-            self.body.append(Position(start_pos.x - i, start_pos.y))
+        self._build_body(start_pos, direction)
+
+    def _build_body(self, start_pos: Position, direction: Direction) -> None:
+        """Lay out the initial body trailing behind the head.
+
+        Args:
+            start_pos: Head position
+            direction: Direction the snake faces
+        """
+        dx, dy = direction.value
+        self.body = [
+            Position(start_pos.x - dx * i, start_pos.y - dy * i)
+            for i in range(INITIAL_SNAKE_LENGTH)
+        ]
 
     @property
     def head(self) -> Position:
@@ -188,19 +217,19 @@ class Snake:
         """
         return position in self.body
 
-    def reset(self, start_pos: Position) -> None:
+    def reset(self, start_pos: Position, direction: Optional[Direction] = None) -> None:
         """Reset the snake to its initial state.
 
         Args:
             start_pos: Starting head position
+            direction: Starting direction (defaults to the one given at creation)
         """
-        self.body = []
-        self.direction = Direction.RIGHT
-        self.next_direction = Direction.RIGHT
+        if direction is None:
+            direction = self.start_direction
+        self.direction = direction
+        self.next_direction = direction
         self.grow_pending = 0
-
-        for i in range(INITIAL_SNAKE_LENGTH):
-            self.body.append(Position(start_pos.x - i, start_pos.y))
+        self._build_body(start_pos, direction)
 
     def draw(self, surface: pygame.Surface) -> None:
         """Draw the snake.
@@ -209,7 +238,7 @@ class Snake:
             surface: Surface to draw on
         """
         for i, segment in enumerate(self.body):
-            color = DARK_GREEN if i == 0 else GREEN
+            color = self.head_color if i == 0 else self.body_color
             rect = pygame.Rect(
                 segment.x * CELL_SIZE,
                 segment.y * CELL_SIZE,
@@ -226,19 +255,19 @@ class Food:
         """Initialize food at a random position."""
         self.position = Position(0, 0)
 
-    def spawn(self, snake: Snake) -> None:
-        """Spawn food at a random position not occupied by the snake.
+    def spawn(self, *snakes: Snake) -> None:
+        """Spawn food at a random position not occupied by any snake.
 
         Args:
-            snake: The snake to avoid
+            snakes: The snakes to avoid
         """
         while True:
             x = random.randint(0, GRID_WIDTH - 1)
             y = random.randint(0, GRID_HEIGHT - 1)
             self.position = Position(x, y)
 
-            # Make sure food doesn't spawn on snake
-            if not snake.check_collision(self.position):
+            # Make sure food doesn't spawn on a snake
+            if not any(snake.check_collision(self.position) for snake in snakes):
                 break
 
     def check_eaten(self, snake: Snake) -> bool:
@@ -268,7 +297,20 @@ class Food:
 
 
 class Game:
-    """Main game class."""
+    """Main game class: two players, one grid."""
+
+    PLAYER1_KEYS = {
+        pygame.K_w: Direction.UP,
+        pygame.K_s: Direction.DOWN,
+        pygame.K_a: Direction.LEFT,
+        pygame.K_d: Direction.RIGHT,
+    }
+    PLAYER2_KEYS = {
+        pygame.K_UP: Direction.UP,
+        pygame.K_DOWN: Direction.DOWN,
+        pygame.K_LEFT: Direction.LEFT,
+        pygame.K_RIGHT: Direction.RIGHT,
+    }
 
     def __init__(self, headless: bool = False):
         """Initialize the game.
@@ -280,7 +322,7 @@ class Game:
 
         self.headless = headless
         self.screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
-        pygame.display.set_caption("Snake")
+        pygame.display.set_caption("Snake - Two Player")
 
         self.clock = pygame.time.Clock()
         self.font = pygame.font.Font(None, 74)
@@ -290,26 +332,38 @@ class Game:
         self.running = True
         self.frame_count = 0
 
-        # Create game entities
-        start_pos = Position(GRID_WIDTH // 2, GRID_HEIGHT // 2)
-        self.snake = Snake(start_pos)
+        # Create game entities: the snakes start on the same row, facing each other
+        self.start_pos1 = Position(GRID_WIDTH // 4, GRID_HEIGHT // 2)
+        self.start_pos2 = Position(3 * GRID_WIDTH // 4, GRID_HEIGHT // 2)
+        self.snake1 = Snake(self.start_pos1, Direction.RIGHT, DARK_GREEN, GREEN)
+        self.snake2 = Snake(self.start_pos2, Direction.LEFT, DARK_BLUE, BLUE)
         self.food = Food()
-        self.food.spawn(self.snake)
+        self.food.spawn(self.snake1, self.snake2)
 
-        self.score = 0
-        self.high_score = 0
+        self.score1 = 0
+        self.score2 = 0
+        self.alive1 = True
+        self.alive2 = True
+        # 1 or 2 for the winning player, 0 for a draw, None while no one has won
+        self.winner: Optional[int] = None
+        self.death_reasons: Dict[int, str] = {}
 
         # Callbacks for testing
-        self.on_score: Optional[Callable[[int], None]] = None
+        self.on_score: Optional[Callable[[int, int], None]] = None  # (player, score)
         self.on_state_change: Optional[Callable[[GameState], None]] = None
-        self.on_death: Optional[Callable[[str], None]] = None
+        self.on_death: Optional[Callable[[int, str], None]] = None  # (player, reason)
 
     def reset_game(self) -> None:
         """Reset the game to initial state."""
-        start_pos = Position(GRID_WIDTH // 2, GRID_HEIGHT // 2)
-        self.snake.reset(start_pos)
-        self.food.spawn(self.snake)
-        self.score = 0
+        self.snake1.reset(self.start_pos1, Direction.RIGHT)
+        self.snake2.reset(self.start_pos2, Direction.LEFT)
+        self.food.spawn(self.snake1, self.snake2)
+        self.score1 = 0
+        self.score2 = 0
+        self.alive1 = True
+        self.alive2 = True
+        self.winner = None
+        self.death_reasons = {}
 
     def handle_menu_input(self, event: pygame.event.Event) -> None:
         """Handle input in menu state.
@@ -327,22 +381,18 @@ class Game:
     def handle_playing_input(self, event: pygame.event.Event) -> None:
         """Handle input in playing state.
 
+        Player 1 uses WASD, player 2 the arrow keys.
+
         Args:
             event: Pygame event
         """
         if event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_ESCAPE:
+            if event.key in (pygame.K_ESCAPE, pygame.K_p):
                 self.set_state(GameState.PAUSED)
-            elif event.key == pygame.K_p:
-                self.set_state(GameState.PAUSED)
-            elif event.key in (pygame.K_UP, pygame.K_w):
-                self.snake.change_direction(Direction.UP)
-            elif event.key in (pygame.K_DOWN, pygame.K_s):
-                self.snake.change_direction(Direction.DOWN)
-            elif event.key in (pygame.K_LEFT, pygame.K_a):
-                self.snake.change_direction(Direction.LEFT)
-            elif event.key in (pygame.K_RIGHT, pygame.K_d):
-                self.snake.change_direction(Direction.RIGHT)
+            elif event.key in self.PLAYER1_KEYS:
+                self.snake1.change_direction(self.PLAYER1_KEYS[event.key])
+            elif event.key in self.PLAYER2_KEYS:
+                self.snake2.change_direction(self.PLAYER2_KEYS[event.key])
 
     def handle_paused_input(self, event: pygame.event.Event) -> None:
         """Handle input in paused state.
@@ -385,36 +435,98 @@ class Game:
             elif self.state == GameState.GAME_OVER:
                 self.handle_game_over_input(event)
 
+    def check_snake_collision(self, snake: Snake, other: Snake) -> bool:
+        """Check if snake head hits other snake's body (its head included).
+
+        Args:
+            snake: The snake whose head is checked
+            other: The other snake
+
+        Returns:
+            True if collision detected
+        """
+        return other.check_collision(snake.head)
+
+    def get_death_reason(self, snake: Snake, other: Snake) -> Optional[str]:
+        """Work out whether a snake died this frame, and why.
+
+        Args:
+            snake: The snake to check
+            other: The other snake
+
+        Returns:
+            "wall", "self", "head-on" or "other", or None if the snake lives
+        """
+        if snake.check_wall_collision():
+            return "wall"
+        if snake.check_self_collision():
+            return "self"
+        if snake.head == other.head:
+            return "head-on"
+        if self.check_snake_collision(snake, other):
+            return "other"
+        return None
+
+    def add_score(self, player: int) -> None:
+        """Award one food's points to a player.
+
+        Args:
+            player: 1 or 2
+        """
+        if player == 1:
+            self.score1 += SCORE_PER_FOOD
+            score = self.score1
+        else:
+            self.score2 += SCORE_PER_FOOD
+            score = self.score2
+        if self.on_score:
+            self.on_score(player, score)
+
     def update(self) -> None:
         """Update game state."""
         if self.state != GameState.PLAYING:
             return
 
-        # Move snake
-        self.snake.move()
+        # Move both snakes, then resolve the frame as if they moved at once
+        self.snake1.move()
+        self.snake2.move()
 
-        # Check for food collision
-        if self.food.check_eaten(self.snake):
-            self.snake.grow()
-            self.score += SCORE_PER_FOOD
-            self.food.spawn(self.snake)
+        # Food goes to the snake that reached it; if both heads arrive together
+        # they collide head-on and no one scores.
+        eaters = [
+            player for player, snake in ((1, self.snake1), (2, self.snake2))
+            if self.food.check_eaten(snake)
+        ]
+        if eaters:
+            if len(eaters) == 1:
+                player = eaters[0]
+                (self.snake1 if player == 1 else self.snake2).grow()
+                self.add_score(player)
+            self.food.spawn(self.snake1, self.snake2)
 
-            if self.on_score:
-                self.on_score(self.score)
+        # Check for death conditions on both snakes before acting on either
+        reason1 = self.get_death_reason(self.snake1, self.snake2)
+        reason2 = self.get_death_reason(self.snake2, self.snake1)
 
-        # Check for death conditions
-        death_reason = None
-        if self.snake.check_wall_collision():
-            death_reason = "wall"
-        elif self.snake.check_self_collision():
-            death_reason = "self"
+        if reason1 or reason2:
+            self.alive1 = reason1 is None
+            self.alive2 = reason2 is None
+            if reason1:
+                self.death_reasons[1] = reason1
+            if reason2:
+                self.death_reasons[2] = reason2
 
-        if death_reason:
-            if self.score > self.high_score:
-                self.high_score = self.score
+            if self.alive1:
+                self.winner = 1
+            elif self.alive2:
+                self.winner = 2
+            else:
+                self.winner = 0
 
             if self.on_death:
-                self.on_death(death_reason)
+                for player, reason in ((1, reason1), (2, reason2)):
+                    if reason:
+                        self.on_death(player, reason)
 
             self.set_state(GameState.GAME_OVER)
 
@@ -428,6 +540,16 @@ class Game:
         if self.on_state_change:
             self.on_state_change(new_state)
 
+    def winner_text(self) -> str:
+        """Text announcing the result of the round."""
+        if self.winner == 1:
+            return "PLAYER 1 WINS!"
+        if self.winner == 2:
+            return "PLAYER 2 WINS!"
+        if self.winner == 0:
+            return "DRAW!"
+        return ""
+
     def draw_grid(self) -> None:
         """Draw the game grid."""
         for x in range(0, SCREEN_WIDTH, CELL_SIZE):
@@ -436,22 +558,24 @@ class Game:
             pygame.draw.line(self.screen, GRAY, (0, y), (SCREEN_WIDTH, y), 1)
 
     def draw_score(self) -> None:
-        """Draw the current score."""
-        score_text = self.small_font.render(f"Score: {self.score}", True, WHITE)
-        self.screen.blit(score_text, (10, 10))
+        """Draw both players' scores."""
+        score1_text = self.small_font.render(f"P1: {self.score1}", True, GREEN)
+        self.screen.blit(score1_text, (10, 10))
 
-        high_score_text = self.small_font.render(f"High Score: {self.high_score}", True, WHITE)
-        self.screen.blit(high_score_text, (SCREEN_WIDTH - high_score_text.get_width() - 10, 10))
+        score2_text = self.small_font.render(f"P2: {self.score2}", True, BLUE)
+        self.screen.blit(score2_text, (SCREEN_WIDTH - score2_text.get_width() - 10, 10))
 
     def draw_menu(self) -> None:
         """Draw the menu screen."""
-        title = self.font.render("SNAKE", True, GREEN)
+        title = self.font.render("SNAKE DUEL", True, GREEN)
         instruction = self.small_font.render("Press SPACE to start", True, GRAY)
-        controls = self.small_font.render("Arrow keys or WASD to move", True, GRAY)
+        controls1 = self.small_font.render("Player 1 (green): WASD", True, GREEN)
+        controls2 = self.small_font.render("Player 2 (blue): Arrow keys", True, BLUE)
 
         self.screen.blit(title, (SCREEN_WIDTH // 2 - title.get_width() // 2, SCREEN_HEIGHT // 3))
         self.screen.blit(instruction, (SCREEN_WIDTH // 2 - instruction.get_width() // 2, SCREEN_HEIGHT // 2))
-        self.screen.blit(controls, (SCREEN_WIDTH // 2 - controls.get_width() // 2, SCREEN_HEIGHT // 2 + 40))
+        self.screen.blit(controls1, (SCREEN_WIDTH // 2 - controls1.get_width() // 2, SCREEN_HEIGHT // 2 + 40))
+        self.screen.blit(controls2, (SCREEN_WIDTH // 2 - controls2.get_width() // 2, SCREEN_HEIGHT // 2 + 80))
 
     def draw_paused(self) -> None:
         """Draw the paused overlay."""
@@ -467,14 +591,27 @@ class Game:
         self.screen.blit(instruction, (SCREEN_WIDTH // 2 - instruction.get_width() // 2, SCREEN_HEIGHT // 2))
 
     def draw_game_over(self) -> None:
-        """Draw the game over screen."""
+        """Draw the game over screen with the winner."""
         game_over_text = self.font.render("GAME OVER", True, RED)
-        score_text = self.small_font.render(f"Final Score: {self.score}", True, WHITE)
+        winner_color = {1: GREEN, 2: BLUE}.get(self.winner, WHITE)
+        winner_text = self.small_font.render(self.winner_text(), True, winner_color)
+        score_text = self.small_font.render(
+            f"P1: {self.score1}    P2: {self.score2}", True, WHITE
+        )
         instruction = self.small_font.render("Press SPACE to play again", True, GRAY)
 
         self.screen.blit(game_over_text, (SCREEN_WIDTH // 2 - game_over_text.get_width() // 2, SCREEN_HEIGHT // 3))
-        self.screen.blit(score_text, (SCREEN_WIDTH // 2 - score_text.get_width() // 2, SCREEN_HEIGHT // 2))
-        self.screen.blit(instruction, (SCREEN_WIDTH // 2 - instruction.get_width() // 2, SCREEN_HEIGHT // 2 + 40))
+        self.screen.blit(winner_text, (SCREEN_WIDTH // 2 - winner_text.get_width() // 2, SCREEN_HEIGHT // 2 - 20))
+        self.screen.blit(score_text, (SCREEN_WIDTH // 2 - score_text.get_width() // 2, SCREEN_HEIGHT // 2 + 20))
+        self.screen.blit(instruction, (SCREEN_WIDTH // 2 - instruction.get_width() // 2, SCREEN_HEIGHT // 2 + 60))
+
+    def draw_playfield(self) -> None:
+        """Draw the grid, scores, snakes and food."""
+        self.draw_grid()
+        self.draw_score()
+        self.snake1.draw(self.screen)
+        self.snake2.draw(self.screen)
+        self.food.draw(self.screen)
 
     def draw(self) -> None:
         """Draw the game."""
@@ -483,15 +620,9 @@ class Game:
         if self.state == GameState.MENU:
             self.draw_menu()
         elif self.state == GameState.PLAYING:
-            self.draw_grid()
-            self.draw_score()
-            self.snake.draw(self.screen)
-            self.food.draw(self.screen)
+            self.draw_playfield()
         elif self.state == GameState.PAUSED:
-            self.draw_grid()
-            self.draw_score()
-            self.snake.draw(self.screen)
-            self.food.draw(self.screen)
+            self.draw_playfield()
             self.draw_paused()
         elif self.state == GameState.GAME_OVER:
             self.draw_game_over()
@@ -531,26 +662,32 @@ class Game:
 
         return {
             "state": self.state.name,
-            "score": self.score,
-            "snake_length": len(self.snake.body),
-            "snake_head": self.snake.head.to_tuple(),
-            "snake_direction": self.snake.direction.name,
+            "score1": self.score1,
+            "score2": self.score2,
+            "snake1_length": len(self.snake1.body),
+            "snake2_length": len(self.snake2.body),
+            "snake1_head": self.snake1.head.to_tuple(),
+            "snake2_head": self.snake2.head.to_tuple(),
+            "snake1_direction": self.snake1.direction.name,
+            "snake2_direction": self.snake2.direction.name,
             "food_pos": self.food.position.to_tuple(),
+            "winner": self.winner,
             "frame": self.frame_count,
         }
 
-    def inject_input(self, direction: Direction) -> None:
+    def inject_input(self, direction: Direction, player: int = 1) -> None:
         """Inject a direction input (for testing/bots).
 
         Args:
             direction: Direction to set
+            player: 1 or 2
         """
-        self.snake.change_direction(direction)
+        (self.snake1 if player == 1 else self.snake2).change_direction(direction)
 
 
 def main():
     """Main entry point."""
-    parser = argparse.ArgumentParser(description="Snake - Classic arcade game")
+    parser = argparse.ArgumentParser(description="Snake - Two-player arcade game")
     parser.add_argument("--headless", action="store_true", help="Run in headless mode")
     parser.add_argument("--frames", type=int, help="Maximum frames to run (headless only)")
     args = parser.parse_args()

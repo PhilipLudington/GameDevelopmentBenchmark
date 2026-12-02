@@ -58,6 +58,7 @@ ALIEN_START_Y = 80
 ALIEN_MOVE_SPEED = 1
 ALIEN_DROP_DISTANCE = 20
 ALIEN_SHOOT_CHANCE = 0.002  # Per alien per frame
+BASE_MOVE_DELAY = 30  # Frames between fleet moves with a full fleet
 
 # Shield settings
 SHIELD_COUNT = 4
@@ -237,7 +238,7 @@ class AlienFleet:
         self.aliens: List[Alien] = []
         self.direction = 1  # 1 = right, -1 = left
         self.move_timer = 0
-        self.move_delay = 30  # Frames between moves
+        self.move_delay = BASE_MOVE_DELAY  # Frames between moves
         self.reset()
 
     def reset(self):
@@ -245,7 +246,7 @@ class AlienFleet:
         self.aliens = []
         self.direction = 1
         self.move_timer = 0
-        self.move_delay = 30
+        self.move_delay = BASE_MOVE_DELAY
 
         start_x = (SCREEN_WIDTH - (ALIEN_COLS * (ALIEN_WIDTH + ALIEN_PADDING_X) - ALIEN_PADDING_X)) // 2
 
@@ -261,6 +262,10 @@ class AlienFleet:
         Returns:
             True if aliens reached the bottom (game over condition).
         """
+        # Recompute the delay every frame so the fleet speeds up as soon as
+        # aliens die, not only when it next reaches an edge.
+        self.move_delay = self._calculate_move_delay()
+
         self.move_timer += 1
         if self.move_timer < self.move_delay:
             return False
@@ -285,9 +290,6 @@ class AlienFleet:
             for alien in self.aliens:
                 alien.y += ALIEN_DROP_DISTANCE
             self.direction *= -1
-            # Speed up as aliens are destroyed
-            alive_count = sum(1 for a in self.aliens if a.alive)
-            self.move_delay = max(5, int(30 * alive_count / (ALIEN_ROWS * ALIEN_COLS)))
         else:
             # Move sideways
             for alien in self.aliens:
@@ -299,6 +301,19 @@ class AlienFleet:
                 return True
 
         return False
+
+    def _calculate_move_delay(self) -> int:
+        """Frames between fleet moves for the current number of living aliens.
+
+        The delay shrinks in step with the fleet: about 30 frames for a full
+        fleet, 15 at half strength, 3 with five aliens left and 1 (a move every
+        frame) for the last alien. Rounding up keeps a small fleet from
+        collapsing to 0, and the floor of 1 means the fleet never freezes;
+        there is no plateau, so the last few aliens move far faster.
+        """
+        total = ALIEN_ROWS * ALIEN_COLS
+        alive_count = sum(1 for a in self.aliens if a.alive)
+        return max(1, math.ceil(BASE_MOVE_DELAY * alive_count / total))
 
     def get_shooters(self) -> List[Alien]:
         """Get aliens that can shoot (bottom-most in each column)."""

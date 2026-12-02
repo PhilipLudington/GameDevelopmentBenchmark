@@ -36,10 +36,14 @@ GREEN = (0, 255, 0)
 DARK_GREEN = (0, 200, 0)
 RED = (255, 0, 0)
 GRAY = (128, 128, 128)
+YELLOW = (255, 255, 0)
 
 # Game settings
 INITIAL_SNAKE_LENGTH = 3
 SCORE_PER_FOOD = 10
+BONUS_SPAWN_CHANCE = 0.005  # Probability per frame that bonus food appears
+BONUS_DURATION = 100  # Frames the bonus food stays on the grid
+BONUS_POINTS = 50  # Points for eating bonus food
 
 
 class GameState(Enum):
@@ -267,6 +271,85 @@ class Food:
         pygame.draw.rect(surface, RED, rect)
 
 
+class BonusFood:
+    """Bonus food that appears at random, stays for a limited time and is worth extra points."""
+
+    def __init__(self):
+        """Initialize inactive bonus food."""
+        self.position = Position(0, 0)
+        self.active = False
+        self.timer = 0
+        self.spawn_chance = BONUS_SPAWN_CHANCE
+        self.duration = BONUS_DURATION
+        self.points = BONUS_POINTS
+
+    def update(self) -> None:
+        """Count down the timer and deactivate the bonus when it runs out."""
+        if not self.active:
+            return
+        self.timer -= 1
+        if self.timer <= 0:
+            self.timer = 0
+            self.active = False
+
+    def try_spawn(self, snake: Snake, avoid: Optional[Position] = None) -> bool:
+        """Randomly spawn the bonus food if it is not already active.
+
+        Args:
+            snake: The snake to avoid
+            avoid: Another occupied cell to avoid (e.g. the regular food)
+
+        Returns:
+            True if the bonus food was spawned this call
+        """
+        if self.active or random.random() >= self.spawn_chance:
+            return False
+
+        while True:
+            x = random.randint(0, GRID_WIDTH - 1)
+            y = random.randint(0, GRID_HEIGHT - 1)
+            position = Position(x, y)
+            if not snake.check_collision(position) and position != avoid:
+                break
+
+        self.position = position
+        self.active = True
+        self.timer = self.duration
+        return True
+
+    def check_eaten(self, snake: Snake) -> bool:
+        """Check if the bonus food has been eaten.
+
+        Args:
+            snake: The snake to check
+
+        Returns:
+            True if the bonus is active and the snake head is on it
+        """
+        return self.active and snake.head == self.position
+
+    def deactivate(self) -> None:
+        """Remove the bonus food from the grid."""
+        self.active = False
+        self.timer = 0
+
+    def draw(self, surface: pygame.Surface) -> None:
+        """Draw the bonus food when active.
+
+        Args:
+            surface: Surface to draw on
+        """
+        if not self.active:
+            return
+        rect = pygame.Rect(
+            self.position.x * CELL_SIZE,
+            self.position.y * CELL_SIZE,
+            CELL_SIZE - 1,
+            CELL_SIZE - 1
+        )
+        pygame.draw.rect(surface, YELLOW, rect)
+
+
 class Game:
     """Main game class."""
 
@@ -295,6 +378,7 @@ class Game:
         self.snake = Snake(start_pos)
         self.food = Food()
         self.food.spawn(self.snake)
+        self.bonus_food = BonusFood()
 
         self.score = 0
         self.high_score = 0
@@ -309,6 +393,7 @@ class Game:
         start_pos = Position(GRID_WIDTH // 2, GRID_HEIGHT // 2)
         self.snake.reset(start_pos)
         self.food.spawn(self.snake)
+        self.bonus_food.deactivate()
         self.score = 0
 
     def handle_menu_input(self, event: pygame.event.Event) -> None:
@@ -402,6 +487,14 @@ class Game:
             if self.on_score:
                 self.on_score(self.score)
 
+        # Check for bonus food collision
+        if self.bonus_food.check_eaten(self.snake):
+            self.score += self.bonus_food.points
+            self.bonus_food.deactivate()
+
+            if self.on_score:
+                self.on_score(self.score)
+
         # Check for death conditions
         death_reason = None
         if self.snake.check_wall_collision():
@@ -417,6 +510,11 @@ class Game:
                 self.on_death(death_reason)
 
             self.set_state(GameState.GAME_OVER)
+            return
+
+        # Age the bonus food and maybe spawn a new one
+        self.bonus_food.update()
+        self.bonus_food.try_spawn(self.snake, avoid=self.food.position)
 
     def set_state(self, new_state: GameState) -> None:
         """Set the game state.
@@ -487,11 +585,13 @@ class Game:
             self.draw_score()
             self.snake.draw(self.screen)
             self.food.draw(self.screen)
+            self.bonus_food.draw(self.screen)
         elif self.state == GameState.PAUSED:
             self.draw_grid()
             self.draw_score()
             self.snake.draw(self.screen)
             self.food.draw(self.screen)
+            self.bonus_food.draw(self.screen)
             self.draw_paused()
         elif self.state == GameState.GAME_OVER:
             self.draw_game_over()
@@ -536,6 +636,9 @@ class Game:
             "snake_head": self.snake.head.to_tuple(),
             "snake_direction": self.snake.direction.name,
             "food_pos": self.food.position.to_tuple(),
+            "bonus_active": self.bonus_food.active,
+            "bonus_pos": self.bonus_food.position.to_tuple() if self.bonus_food.active else None,
+            "bonus_timer": self.bonus_food.timer,
             "frame": self.frame_count,
         }
 

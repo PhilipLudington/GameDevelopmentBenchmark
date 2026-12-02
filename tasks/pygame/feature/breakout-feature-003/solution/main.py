@@ -8,7 +8,8 @@ Features:
 - Multiple rows of colored bricks
 - Scoring system
 - Lives system
-- Game states (menu, playing, paused, game over, victory)
+- Game states (menu, playing, paused, level complete, game over, victory)
+- Three levels with their own brick patterns, looping with a faster ball
 - Headless mode support for automated testing
 """
 
@@ -55,6 +56,11 @@ BRICK_LEFT_OFFSET = (SCREEN_WIDTH - (BRICK_COLS * (BRICK_WIDTH + BRICK_PADDING) 
 INITIAL_LIVES = 3
 POINTS_PER_BRICK = 10
 
+# Level settings
+NUM_PATTERNS = 3                    # standard grid, pyramid, checkerboard
+LEVEL_SPEED_INCREASE = 0.10         # ball speed +10% of base per level
+LEVEL_COMPLETE_DURATION = 2 * FPS   # "Level Complete" shows for 2 seconds
+
 # Colors
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
@@ -76,6 +82,7 @@ class GameState(Enum):
     PAUSED = "paused"
     GAME_OVER = "game_over"
     VICTORY = "victory"
+    LEVEL_COMPLETE = "level_complete"
 
 
 @dataclass
@@ -212,6 +219,36 @@ class Brick:
         return POINTS_PER_BRICK * (BRICK_ROWS - self.row)
 
 
+def level_pattern(level: int) -> list[tuple[int, int]]:
+    """Return the (row, col) cells that hold a brick on the given level.
+
+    Level 1 is the standard 5x10 grid, level 2 a pyramid, level 3 a
+    checkerboard; after level 3 the patterns repeat (level 4 = level 1).
+    """
+    pattern = (level - 1) % NUM_PATTERNS
+    cells = []
+    for row in range(BRICK_ROWS):
+        for col in range(BRICK_COLS):
+            if pattern == 0:
+                # Standard full grid
+                cells.append((row, col))
+            elif pattern == 1:
+                # Pyramid: narrow at the top, full width at the bottom row
+                inset = BRICK_ROWS - 1 - row
+                if inset <= col < BRICK_COLS - inset:
+                    cells.append((row, col))
+            else:
+                # Checkerboard: every other brick, offset on alternate rows
+                if (row + col) % 2 == 0:
+                    cells.append((row, col))
+    return cells
+
+
+def level_ball_speed(level: int) -> float:
+    """Ball speed for a level: a little faster on every level, including loops."""
+    return BALL_SPEED * (1 + LEVEL_SPEED_INCREASE * (level - 1))
+
+
 class Game:
     """Main game class managing all game logic and rendering."""
 
@@ -244,6 +281,8 @@ class Game:
         self.score = 0
         self.high_score = 0
         self.lives = INITIAL_LIVES
+        self.level = 1
+        self.level_complete_timer = 0
         self.frame_count = 0
         self.running = True
 
@@ -252,29 +291,43 @@ class Game:
         self.on_state_change: Optional[Callable[[GameState, GameState], None]] = None
         self.on_brick_destroyed: Optional[Callable[[Brick], None]] = None
         self.on_life_lost: Optional[Callable[[int], None]] = None
+        self.on_level_complete: Optional[Callable[[int], None]] = None
 
         self._create_bricks()
 
     def _create_bricks(self):
-        """Create the initial grid of bricks."""
+        """Create the bricks for the current level's pattern."""
         self.bricks = []
-        for row in range(BRICK_ROWS):
+        for row, col in level_pattern(self.level):
             color = BRICK_COLORS[row % len(BRICK_COLORS)]
-            for col in range(BRICK_COLS):
-                self.bricks.append(Brick(row=row, col=col, color=color))
+            self.bricks.append(Brick(row=row, col=col, color=color))
 
     def reset_game(self):
-        """Reset game to initial state for a new game."""
-        self.paddle.reset()
-        self.ball.reset()
-        self._create_bricks()
+        """Reset score and lives and set up the current level from scratch."""
         self.score = 0
         self.lives = INITIAL_LIVES
+        self.level_complete_timer = 0
+        self.start_level()
+
+    def start_level(self):
+        """Build the current level's bricks and serve the ball at its speed."""
+        self._create_bricks()
+        self.ball.speed = level_ball_speed(self.level)
+        self.reset_ball()
 
     def reset_ball(self):
         """Reset ball position after losing a life."""
         self.ball.reset()
         self.paddle.reset()
+
+    def complete_level(self):
+        """All bricks cleared: show "Level Complete" and advance the level."""
+        finished = self.level
+        self.level += 1
+        self.level_complete_timer = LEVEL_COMPLETE_DURATION
+        self.set_state(GameState.LEVEL_COMPLETE)
+        if self.on_level_complete:
+            self.on_level_complete(finished)
 
     def set_state(self, new_state: GameState):
         """Transition to a new game state.
@@ -294,6 +347,8 @@ class Game:
         # Handle state entry actions
         if new_state == GameState.PLAYING:
             if old_state == GameState.MENU or old_state == GameState.GAME_OVER or old_state == GameState.VICTORY:
+                # A new game always starts on level 1
+                self.level = 1
                 self.reset_game()
         elif new_state == GameState.GAME_OVER:
             if self.score > self.high_score:
@@ -344,6 +399,14 @@ class Game:
 
     def update(self):
         """Update game logic for one frame."""
+        if self.state == GameState.LEVEL_COMPLETE:
+            self.level_complete_timer -= 1
+            if self.level_complete_timer <= 0:
+                # Next level: new pattern, faster ball, score kept
+                self.start_level()
+                self.set_state(GameState.PLAYING)
+            return
+
         if self.state != GameState.PLAYING:
             return
 
@@ -415,9 +478,9 @@ class Game:
                 # Only destroy one brick per frame
                 break
 
-        # Check for victory
+        # Level cleared: move on to the next level
         if all(not brick.alive for brick in self.bricks):
-            self.set_state(GameState.VICTORY)
+            self.complete_level()
 
     def draw(self):
         """Render the current game state."""
@@ -436,6 +499,9 @@ class Game:
         elif self.state == GameState.VICTORY:
             self._draw_game()
             self._draw_victory_overlay()
+        elif self.state == GameState.LEVEL_COMPLETE:
+            self._draw_game()
+            self._draw_level_complete_overlay()
 
         pygame.display.flip()
 
@@ -489,6 +555,24 @@ class Game:
         high_score_text = self.font.render(f"High: {self.high_score}", True, GRAY)
         high_score_rect = high_score_text.get_rect(center=(SCREEN_WIDTH // 2, 20))
         self.screen.blit(high_score_text, high_score_rect)
+
+        level_text = self.font.render(f"Level: {self.level}", True, WHITE)
+        level_rect = level_text.get_rect(center=(SCREEN_WIDTH // 2, 50))
+        self.screen.blit(level_text, level_rect)
+
+    def _draw_level_complete_overlay(self):
+        """Draw the level complete overlay shown between levels."""
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 128))
+        self.screen.blit(overlay, (0, 0))
+
+        complete_text = self.large_font.render("LEVEL COMPLETE", True, GREEN)
+        complete_rect = complete_text.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 30))
+        self.screen.blit(complete_text, complete_rect)
+
+        next_text = self.font.render(f"Get ready for level {self.level}", True, WHITE)
+        next_rect = next_text.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 20))
+        self.screen.blit(next_text, next_rect)
 
     def _draw_paused_overlay(self):
         """Draw the pause overlay."""
@@ -562,6 +646,7 @@ class Game:
             "state": self.state.value,
             "score": self.score,
             "lives": self.lives,
+            "level": self.level,
             "ball_position": (self.ball.position.x, self.ball.position.y),
             "paddle_position": self.paddle.x,
             "bricks_remaining": sum(1 for b in self.bricks if b.alive),

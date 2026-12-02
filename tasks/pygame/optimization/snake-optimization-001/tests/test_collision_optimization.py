@@ -12,7 +12,7 @@ os.environ["SDL_AUDIODRIVER"] = "dummy"
 game_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(game_dir, "game"))
 
-from main import Snake, Position
+from main import Snake, Position, Direction
 
 
 class TestCollisionOptimization:
@@ -81,7 +81,6 @@ class TestCollisionOptimization:
         snake.change_direction(Direction.DOWN)
         snake.move()
 
-        from main import Direction
         assert snake.check_self_collision(), "Should detect self collision"
 
     def test_collision_performance(self):
