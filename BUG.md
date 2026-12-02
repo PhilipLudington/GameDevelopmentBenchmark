@@ -33,9 +33,9 @@ Which side is wrong (the validator and schema, or the tasks) is not yet decided 
 
 ---
 
-## [ ] Bug GDB-YYFY: 22 Pygame tasks ship their starting code as the reference solution
+## [x] Bug GDB-YYFY: 22 Pygame tasks ship their starting code as the reference solution
 
-**Status:** Open
+**Status:** Fixed
 
 **System:** Pygame reference solutions — the `solution/main.py` of each task below
 
@@ -52,6 +52,10 @@ Which side is wrong (the validator and schema, or the tasks) is not yet decided 
 **Verified by:** the steps to reproduce above — answer key: **Expected**
 
 **Found by:** the first `mock:solution` sweep over the Pygame tasks, while teaching `mock:solution` to answer Pygame and Quake tasks (Phase 5), 2026-11-30.
+
+**Fix:** Each of the 22 tasks has a real `solution/main.py` that does what its prompt asks. Three task tests could not pass on any correct answer, and each is fixed as little as possible so the reference solution passes and the starting code still fails (Philip, 2026-12-01, PR 16; `docs/decisions/2026-12-01-fix-three-broken-pygame-tests.md`): `snake-optimization-001` imports `Direction` at the top of its test file instead of late in the test that uses it; `space-invaders-003` starts its bullets 5 px below or 15 px above the target block, close enough to reach it in one update; `space-invaders-feature-001` clears alien bullets before each frame of its 45-second mystery-ship wait so the idle player lives through it. Their old scores stand, and `LEADERBOARD.md` § Task Changes notes the three tasks (2026-12-01). The 88 further hollow Pygame tasks found here are on the `PLAN.md` Phase 6 hollow-task line, not fixed here.
+
+**Test:** `tests/tasks/test_pygame_reference_solutions.py`
 
 ---
 

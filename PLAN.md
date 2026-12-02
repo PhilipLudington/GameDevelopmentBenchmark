@@ -50,7 +50,7 @@ benchmark run from completing on the main machine.
   Verified by: Bug GDB-Q8SG's steps to reproduce, `scripts/run_benchmark.py -m mock:solution --engine quake` passes 10/10 — answer key: Bug GDB-Q8SG's **Expected** and `PLAN.md` Phase 2 Testing Strategy ("every task validates with `mock:solution`")
   (completed 2026-11-30)
   Reviewed: 2026-11-30 e56cafdc (gaps 5, Philip 0)
-- [ ] Pygame reference solutions — Bug GDB-YYFY: 22 Pygame tasks ship their starting code as `solution/main.py`, so their reference solutions fail their own tests (blocks Phase 5: the Mac mini's 225-task `mock:solution` proof) (found: mock:solution sweep 2026-11-30, Bug GDB-YYFY)
+- [x] Pygame reference solutions — Bug GDB-YYFY: 22 Pygame tasks ship their starting code as `solution/main.py`, so their reference solutions fail their own tests (blocks Phase 5: the Mac mini's 225-task `mock:solution` proof) (found: mock:solution sweep 2026-11-30, Bug GDB-YYFY)
   The bug's step 1 prints 143, not 22: 121 tasks pass their tests on their unchanged starting code, so a copied solution passes them too; the 22 are exactly the copied-solution tasks whose tests fail on `game/` (code: rerun of step 1 and each task's tests on `game/`, 2026-12-01)
   Step 1 is restated to the 22 named tasks: each one's `solution/main.py` differs from its `game/main.py`, its tests fail on `game/` and pass with `solution/main.py` in place of `game/main.py` (rule: `DESIGN.md` § Task Validation Rules, "A task must measure something")
   The 88 hollow tasks the rerun found beyond the 33 the Phase 6 hollow-task line lists are added to that line, by name, in this item's first commit; they are not built here (rule: global `CLAUDE.md` § Found issues; `docs/decisions/2026-11-30-hollow-tasks-before-paid-run.md`)
@@ -60,6 +60,8 @@ benchmark run from completing on the main machine.
   A validator check that a Pygame solution differs from its starting code is not added here: 121 shipped tasks would fail it until Phase 6's hollow rebuild (builder's choice)
   Verified by: Bug GDB-YYFY's step 2, `mock:solution` over the Pygame tasks passes 165/165, and the restated step 1 on the 22 — answer key: Bug GDB-YYFY's **Expected** for step 2 and `PLAN.md` Phase 1 Testing Strategy ("reference solution passes, broken code fails")
   Reviewed: 2026-12-01 36cc3b04 (gaps 6, Philip 0)
+  Departed: three task tests no correct answer could pass (`snake-optimization-001`, `space-invaders-003`, `space-invaders-feature-001`) are fixed as little as possible in this item, with a dated `LEADERBOARD.md` Task Changes entry; their old scores stand (Philip, 2026-12-01)
+  (completed 2026-12-01: all 22 pass `tests/tasks/test_pygame_reference_solutions.py`; step 2's `mock:solution` sweep was not run in this tree)
 
 ---
 

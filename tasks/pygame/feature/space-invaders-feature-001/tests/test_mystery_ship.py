@@ -58,6 +58,7 @@ class TestMysteryShipSpawning:
         # Run for many frames (simulate 30+ seconds at 60 FPS)
         spawned = False
         for _ in range(60 * 45):  # 45 seconds
+            game.alien_bullets.clear()  # keep the idle player alive for the wait
             game.update()
             if hasattr(game, 'mystery_ship') and game.mystery_ship:
                 if hasattr(game.mystery_ship, 'active') and game.mystery_ship.active:

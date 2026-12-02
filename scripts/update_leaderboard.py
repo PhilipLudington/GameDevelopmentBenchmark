@@ -255,6 +255,15 @@ TASK_CHANGES = [
         "0, no longer counts. Runs before this date scored these 5 tasks at most 0.5, "
         "so they failed whatever the answer.",
     ),
+    (
+        "2026-12-01",
+        "`snake-optimization-001`, `space-invaders-003` and `space-invaders-feature-001` "
+        "have fixed tests: a test crashed before running any game code, bullets started "
+        "too far from the shield to reach it in one update, and the idle player was shot "
+        "dead before the mystery ship could appear. Runs before this date failed the "
+        "first two tasks whatever the answer, and `space-invaders-feature-001` about 2 "
+        "runs in 3 even with a correct answer.",
+    ),
 ]
 
 

@@ -51,7 +51,7 @@ class TestShieldErosionDirection:
         # Fire player bullet at this column
         game.player_bullets.append(Bullet(
             x=bottom_block.x,
-            y=bottom_block.y + 20,  # Below the block
+            y=bottom_block.y + 5,  # Just below the block; one update moves it into the block
             speed=PLAYER_BULLET_SPEED,
             is_player_bullet=True
         ))
@@ -75,7 +75,7 @@ class TestShieldErosionDirection:
         # Fire alien bullet from above
         game.alien_bullets.append(Bullet(
             x=top_block.x,
-            y=top_block.y - 20,  # Above the block
+            y=top_block.y - 15,  # Just above the block; one update moves it into the block
             speed=ALIEN_BULLET_SPEED,
             is_player_bullet=False
         ))
@@ -106,7 +106,7 @@ class TestShieldErosionDirection:
         # Fire first alien bullet
         game.alien_bullets.append(Bullet(
             x=target_x,
-            y=column_blocks[0].y - 20,
+            y=column_blocks[0].y - 15,
             speed=ALIEN_BULLET_SPEED,
             is_player_bullet=False
         ))
@@ -118,7 +118,7 @@ class TestShieldErosionDirection:
         # Fire second alien bullet
         game.alien_bullets.append(Bullet(
             x=target_x,
-            y=column_blocks[1].y - 20,
+            y=column_blocks[1].y - 15,
             speed=ALIEN_BULLET_SPEED,
             is_player_bullet=False
         ))
@@ -148,7 +148,7 @@ class TestShieldErosionDirection:
         # Fire first player bullet
         game.player_bullets.append(Bullet(
             x=target_x,
-            y=column_blocks[0].y + 20,
+            y=column_blocks[0].y + 5,
             speed=PLAYER_BULLET_SPEED,
             is_player_bullet=True
         ))
@@ -160,7 +160,7 @@ class TestShieldErosionDirection:
         # Fire second player bullet
         game.player_bullets.append(Bullet(
             x=target_x,
-            y=column_blocks[1].y + 20,
+            y=column_blocks[1].y + 5,
             speed=PLAYER_BULLET_SPEED,
             is_player_bullet=True
         ))

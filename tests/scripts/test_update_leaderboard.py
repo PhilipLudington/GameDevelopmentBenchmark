@@ -19,6 +19,14 @@ def test_generated_leaderboard_notes_the_pong_rebuild():
     assert "**2026-11-29:** `pong-002` to `pong-010` were rebuilt" in markdown
 
 
+def test_generated_leaderboard_notes_the_three_fixed_pygame_tests():
+    markdown = generate_markdown(EMPTY_LEADERBOARD)
+    assert (
+        "**2026-12-01:** `snake-optimization-001`, `space-invaders-003` and "
+        "`space-invaders-feature-001` have fixed tests"
+    ) in markdown
+
+
 def test_task_changes_come_before_how_to_run():
     markdown = generate_markdown(EMPTY_LEADERBOARD)
     assert markdown.index("## Task Changes") < markdown.index("## How to Run")
